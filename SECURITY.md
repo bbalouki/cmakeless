@@ -7,7 +7,8 @@ line regulated users can standardize on.
 
 | Version | Supported                                                  |
 | ------- | ---------------------------------------------------------- |
-| 1.1.x   | :white_check_mark: (latest; every fix lands here)          |
+| 1.2.x   | :white_check_mark: (latest; every fix lands here)          |
+| 1.1.x   | :white_check_mark: security fixes until 1.2 has been out 6 months |
 | 1.0.x   | :white_check_mark: security fixes until 1.1 has been out 6 months |
 | < 1.0   | :x:                                                        |
 
