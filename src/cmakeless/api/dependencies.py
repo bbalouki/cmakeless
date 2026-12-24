@@ -133,6 +133,7 @@ class Dependencies:
         """
         self._project = project
         self._by_name: dict[str, Dependency] = {}
+        self._provided: dict[str, DependencyModel] = {}
 
     def __iter__(self) -> Iterator[Dependency]:
         """Iterate the registered dependencies in name order.
@@ -172,7 +173,8 @@ class Dependencies:
         """Register a package requirement, deduplicating by name.
 
         Args:
-            spec: The package as "name/version", for example "fmt/10.2.1".
+            spec: The package as "name/version", for example "fmt/10.2.1", or
+                a bare name for a package declared with provide().
             components: Package components, for example Boost's "asio".
             url: Source archive URL, overriding the built-in registry.
             sha256: Archive pin to verify the download against.
@@ -188,6 +190,7 @@ class Dependencies:
                 with an earlier depends() call for the same package.
             DependencyError: When the package cannot be described.
         """
+        spec, cmake_name, targets = self._apply_provided(spec, cmake_name, targets)
         dependency = Dependency(
             spec,
             components=components,
@@ -204,6 +207,74 @@ class Dependencies:
         if existing._freeze() != dependency._freeze():
             raise _conflict_error(existing, dependency, self._project._source_script)
         return existing
+
+    def provide(
+        self,
+        name: str,
+        version: str,
+        *,
+        cmake_name: str | None = None,
+        targets: Sequence[str] = (),
+    ) -> None:
+        """Declare a package that the tool driving cmakeless already supplies.
+
+        A declared package can then be required by its bare name, for example
+        target.depends("fmt"), and takes this version. Declaring a package
+        does not make any target depend on it.
+
+        Args:
+            name: The package name, for example "fmt".
+            version: The version the providing tool installed.
+            cmake_name: The find_package() name, when it differs from the
+                registry's or the package name.
+            targets: The imported targets the providing tool defines, for
+                example ["fmt::fmt"].
+
+        Raises:
+            ConfigurationError: When the name or version is empty.
+        """
+        if not name or not version:
+            raise ConfigurationError(
+                f"provide() in {self._project._source_script} needs a package name and "
+                f'a version, got {name!r} and {version!r}, for example provide("fmt", "11.2.0").'
+            )
+        self._provided[name] = DependencyModel(
+            name=name, version=version, cmake_name=cmake_name, link_targets=tuple(targets)
+        )
+
+    def _apply_provided(
+        self, spec: str, cmake_name: str | None, targets: Sequence[str]
+    ) -> tuple[str, str | None, Sequence[str]]:
+        """Complete a spec from the package's provide() declaration, if any.
+
+        Args:
+            spec: The spec passed to depends().
+            cmake_name: The caller's find_package() name override.
+            targets: The caller's imported target override.
+
+        Returns:
+            The full "name/version" spec and the metadata to use; caller
+            overrides win over the declaration.
+
+        Raises:
+            ConfigurationError: When the spec names a different version than
+                the one provided.
+        """
+        name, separator, version = spec.partition("/")
+        provided = self._provided.get(name)
+        if provided is None:
+            return (spec, cmake_name, targets)
+        if separator and version != provided.version:
+            raise ConfigurationError(
+                f"Cannot require {spec} in {self._project._source_script}: {name} is "
+                f"provided as version {provided.version}. Require it by its bare name, "
+                f'depends("{name}"), to use the provided version.'
+            )
+        return (
+            f"{name}/{provided.version}",
+            cmake_name or provided.cmake_name,
+            targets or provided.link_targets,
+        )
 
     def lock(self) -> Path:
         """Refresh cmakeless.lock: re-resolve pins, ignoring old entries.
@@ -339,7 +410,8 @@ def _parse_spec(spec: str, *, script: str) -> tuple[str, str]:
     if not separator or not name or not version or "/" in version:
         raise ConfigurationError(
             f'Dependency spec {spec!r} in {script} must be "name/version", for '
-            f'example depends("fmt/10.2.1").'
+            f'example depends("fmt/10.2.1"). A bare name works only for a package '
+            f"declared with project.dependencies.provide()."
         )
     return (name, version)
 
