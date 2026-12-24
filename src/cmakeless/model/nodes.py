@@ -42,8 +42,9 @@ SUPPLY_CHAIN_MODES: frozenset[str] = frozenset({"default", "strict"})
 INSTRUMENTATIONS: frozenset[str] = frozenset({"coverage", "pgo-generate", "pgo-use", "time-trace"})
 
 # The dependency acquisition strategies a project can opt into. "auto" is the
-# find_package-then-FetchContent fallback; the others delegate to one backend.
-PACKAGE_MANAGERS: frozenset[str] = frozenset({"auto", "find_package", "vcpkg", "conan"})
+# find_package-then-FetchContent fallback; "provided" means a tool driving
+# cmakeless (a Conan recipe, a container image) already supplies every package.
+PACKAGE_MANAGERS: frozenset[str] = frozenset({"auto", "find_package", "vcpkg", "conan", "provided"})
 
 # The test frameworks add_test() integrates automatically; "none" registers
 # the test executable with CTest without any framework.
@@ -783,7 +784,7 @@ class ProjectModel:
             files.
         warnings: Warning preset name ("strict", "default", or "none").
         package_manager: Dependency strategy name ("auto", "find_package",
-            "vcpkg", or "conan").
+            "vcpkg", "conan", or "provided").
         executables: All executable targets of this project.
         libraries: All library targets of this project.
         tests: All test targets of this project.
