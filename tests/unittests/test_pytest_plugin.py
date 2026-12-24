@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from cmakeless.pytest_plugin import nearest_description
+from cmakeless import BUILD_SCRIPT_NAME
+from cmakeless_pytest import DESCRIPTION_NAME, nearest_description
 
 pytest_plugins = ["pytester"]
 
@@ -76,3 +79,17 @@ def test_no_description_anywhere_says_how_to_pass_one(tmp_path: Path) -> None:
     """Outside any project the fixture explains the path argument."""
     with pytest.raises(FileNotFoundError, match="Pass the description's path"):
         nearest_description(tmp_path)
+
+
+def test_loading_the_plugin_does_not_import_cmakeless() -> None:
+    """pytest loads the plugin in every session, so it must stay cheap."""
+    probe = "import sys, cmakeless_pytest; print('cmakeless' in sys.modules)"
+    completed = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert completed.stdout.strip() == "False"
+
+
+def test_the_plugin_looks_for_the_same_description_name() -> None:
+    """The plugin's copy of the file name matches the package's."""
+    assert DESCRIPTION_NAME == BUILD_SCRIPT_NAME
