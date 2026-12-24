@@ -90,7 +90,7 @@ Because for a C++ team, Python is not a new dependency to justify. It is already
 - **Your team already knows it.** Python is the de facto second language of nearly every C++ organization: it already runs the test scripts, the code generators, the CI glue, the release tooling. Choosing Python as the build description language adds nothing new to learn; it reuses knowledge your team already paid for.
 - **A real language beats a bespoke one, every time.** A YAML dialect or a hand-rolled DSL would need its own conditionals, its own loops, its own way to read an environment variable, reinvented badly and forever incompletely. Python already has all of that, debugged by a language community two decades larger than any build tool's userbase will ever be. `cmakelessfile.py` is not a new format to learn: it is a plain Python script that happens to import `cmakeless`.
 - **The interop story writes itself.** pybind11 and nanobind already made Python bindings a routine part of serious C++ projects. When the tool building your C++ is already running inside the interpreter that will import it, `project.add_python_module("core")` stops being a page of hand-written glue and becomes one call, because there is no boundary left to cross.
-- **Real tooling, for free.** Autocomplete on every method. Type checking on every argument, because CMakeless ships `py.typed` and is checked with mypy in strict mode. A debugger you can actually attach, with `breakpoint()` working exactly where you put it. Unit tests for your own build logic, if it grows complex enough to deserve them. None of this exists for the CMake language, and none of it ever will, because CMake's language was never built to support it.
+- **Real tooling, for free.** Autocomplete on every method. Type checking on every argument, because CMakeless ships `py.typed` and is checked with mypy in strict mode. A debugger you can actually attach, with `breakpoint()` working exactly where you put it. Unit tests for the build description itself, through `load_project()` and the `cmake_snapshot` pytest fixture, running without a compiler or CMake (see [Testing build descriptions](docs/testing.md)). None of this exists for the CMake language, and none of it ever will, because CMake's language was never built to support it.
 - **Built for where Python is actually going.** Free-threaded Python (PEP 703, non-experimental since 3.14) removes the GIL as a ceiling on I/O-heavy work, and dependency resolution and multi-preset configuration are exactly that: many independent, mostly-waiting operations. CMakeless is built to exploit that without asking you to think about threads at all; see [benchmarks](docs/benchmarks.md) for measured numbers, not a marketing claim.
 
 To be precise about what this is not: scikit-build-core and meson-python solve the mirror-image problem, using CMake or Meson to package a Python extension for distribution. CMakeless is for building C++ projects, full stop; when a C++ project happens to also ship Python bindings, that is one more thing CMakeless generates for you, not the point of the tool. Python here is the pen you write with. It was never meant to be the product.
@@ -215,6 +215,27 @@ project.lto = True
 
 `compile_commands.json` always lands at the project root (clangd, clang-tidy, and every editor just work), and `ccache`/`sccache` is wired in automatically when found. The generated `CMakeLists.txt` is honest, standalone CMake: commit it, open it in CLion or Visual Studio, or delete CMakeless entirely. Your build keeps working either way, because `cmakeless build` and `python cmakelessfile.py` both do nothing more than emit that file and hand it to CMake; the file was always the real artifact.
 
+### 7. Test the build description itself
+
+Build scripts are code, so test them. `load_project()` loads the description without configuring or compiling anything, and the `cmake_snapshot` fixture, registered with pytest when cmakeless is installed, records the generated CMake so every change to it shows up in review:
+
+```python
+from cmakeless import load_project
+
+
+def test_every_target_is_hardened() -> None:
+    project = load_project("cmakelessfile.py")
+    assert project.target("app").links_to("engine")
+    for name in project.target_names:
+        assert "/guard:cf" in project.target(name).cmake()
+
+
+def test_the_generated_cmake_matches_the_snapshot(cmake_snapshot) -> None:
+    cmake_snapshot()  # record with: pytest --update-cmake-snapshots
+```
+
+These tests run in milliseconds on any machine with Python. See [Testing build descriptions](docs/testing.md).
+
 ---
 
 ## Feature tour
@@ -250,6 +271,8 @@ project.lto = True
 | `cmakeless evidence` / `cmakeless verify`                                      | manifest, toolchain, SBOM, SLSA provenance, hashes, JUnit; a bit-for-bit rebuild check              |
 | `cmakeless import --check` / `init --template embedded`                        | an existing CMakeLists.txt converted from the File API codemodel; six project templates             |
 | `Workspace()` / `Cache.sccache(backend="s3")` / `target.extend(...)`           | monorepos with one lockfile, shared compiler caches, plugin extensions                              |
+| `load_project("cmakelessfile.py")` / the `cmake_snapshot` fixture              | unit tests and reviewed CMake snapshots for the build itself, no compiler or CMake needed           |
+| `project_from_conanfile(self)` inside a Conan recipe's `generate()`            | `conanfile.py` as the only project file: versions and CMake names from the Conan graph, no lockfile |
 | `target.raw_cmake("...")` / `project.raw_cmake_file("...")`                    | the escape hatch: verbatim CMake, fenced with its `cmakelessfile.py` origin                         |
 
 Watch progress through the Observer API, read the configured build as Python objects via the CMake File API, and query any CMake variable before you have emitted a single line:
@@ -316,10 +339,19 @@ Boundaries, stated as promises, not limitations we hope to lift later:
 ## FAQ
 
 **Is this production-ready?**
-Yes. CMakeless 1.x keeps a frozen public API behind a Semantic Versioning promise (1.1 only added to it), enforced by a golden-file test that fails CI on any unannounced signature change. Breaking changes mean 2.0, and anything removed gets a deprecation warning naming its replacement for at least one minor version first. The full contract is in the [stability policy](docs/stability.md).
+Yes. CMakeless 1.x keeps a frozen public API behind a Semantic Versioning promise (1.1 and 1.2 only added to it), enforced by a golden-file test that fails CI on any unannounced signature change. Breaking changes mean 2.0, and anything removed gets a deprecation warning naming its replacement for at least one minor version first. The full contract is in the [stability policy](docs/stability.md).
 
 **Why not just use Meson, Bazel, or xmake?**
 Because you would be leaving the CMake ecosystem behind: vcpkg, Conan, every IDE, every CI action, every existing library's build. CMakeless keeps all of that and only replaces the part everyone actually hates: writing the CMake language by hand.
+
+**Isn't Python, then CMake, then Ninja overkill?**
+Python runs only when the description changes, and loading plus generating takes about 10-15 ms. The generated `CMakeLists.txt` builds without Python, so IDEs, Conan, vcpkg, and anyone who clones the repository see a plain CMake project; commit it and gate drift with `cmakeless diff --exit-code`. The longer answer is in the [FAQ](docs/faq.md#isnt-python-then-cmake-then-ninja-overkill).
+
+**Why not write the build configuration in C++?**
+A C++ description must be compiled before it can choose the compiler, which is its own job, and every edit would add a compile step. The generated CMake would be the same, and the testability people want from it already exists in Python. The full reasoning is in the [FAQ](docs/faq.md#why-not-write-the-build-configuration-in-c).
+
+**Can I use cmakeless from my `conanfile.py`?**
+Yes. Call `project_from_conanfile(self)` in the recipe's `generate()` method: Conan keeps the packages and the build, cmakeless writes the `CMakeLists.txt`, and versions are written once, in `requires`. cmakeless itself never depends on Conan. See [Conan recipes](docs/conan.md).
 
 **Does this only work with Ninja and Clang, or does it support MSVC/Visual Studio too?**
 CMake's generator selection is untouched. CMakeless drives whichever generator CMake supports on your platform (Ninja, Visual Studio, Makefiles). MSVC works like any other CMake-driven MSVC project.
@@ -354,6 +386,9 @@ Delete it. The generated `CMakeLists.txt` is standalone, readable, modern CMake 
 - [ROADMAP](docs/ROADMAP.md): Where it is going.
 - [Tutorial](docs/tutorial.md): A ten-minute, linear walkthrough for a first project.
 - [Cookbook](docs/cookbook.md): Task-oriented recipes for common jobs.
+- [Testing build descriptions](docs/testing.md): Unit tests and CMake snapshots for `cmakelessfile.py`.
+- [Conan recipes](docs/conan.md): `conanfile.py` as the only project file, with cmakeless writing the CMake.
+- [FAQ](docs/faq.md): Design questions, including why the build is described in Python rather than C++.
 - [Migration guide](docs/migration.md): Bringing CMakeless into a project that already has a hand-written `CMakeLists.txt`.
 - [Stability promise](docs/stability.md): What the 1.0 version number covers, how deprecations work, and how the promise is enforced in CI.
 - [Benchmarks](docs/benchmarks.md): Measured free-threaded parallelism wins, with the method.
