@@ -43,6 +43,7 @@ from cmakeless.api.targets import (
     WhenArgument,
 )
 from cmakeless.api.testing import (
+    SNAPSHOT_SUFFIX,
     SNAPSHOT_TOOL_VERSION,
     ProjectView,
     TargetView,
@@ -66,6 +67,7 @@ __all__ = [
     "DEFAULT_BUILD_DIR_NAME",
     "EXTENSION_ENTRY_POINT_GROUP",
     "SHADER_COMPILERS",
+    "SNAPSHOT_SUFFIX",
     "SNAPSHOT_TOOL_VERSION",
     "TEMPLATE_ENTRY_POINT_GROUP",
     "TOOLCHAIN_ENTRY_POINT_GROUP",
