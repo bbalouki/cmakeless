@@ -1,8 +1,9 @@
 """pytest plugin: the cmake_snapshot fixture and the option that records snapshots.
 
 pytest loads this module on its own once cmakeless is installed, so a test
-asks for the fixture by name and imports nothing. Only pytest imports it,
-which keeps pytest out of cmakeless's runtime dependencies.
+asks for the fixture by name and imports nothing. It lives outside the
+cmakeless package and imports cmakeless only when the fixture runs: pytest
+loads plugins in every session, and most sessions never use the fixture.
 """
 
 from __future__ import annotations
@@ -13,10 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from cmakeless._constants import BUILD_SCRIPT_NAME
-from cmakeless.api.testing import assert_cmake_snapshot, load_project
-
 UPDATE_OPTION = "--update-cmake-snapshots"
+
+# The build description file name, repeated here so that finding it does not
+# import cmakeless.
+DESCRIPTION_NAME = "cmakelessfile.py"
 
 # Parametrized test names carry brackets and spaces that are unsafe in paths.
 _UNSAFE_PATH_CHARACTERS = re.compile(r"[^A-Za-z0-9_.-]")
@@ -50,6 +52,8 @@ def cmake_snapshot(request: pytest.FixtureRequest) -> Callable[..., None]:
     Returns:
         The checking callable.
     """
+    from cmakeless import assert_cmake_snapshot, load_project
+
     update = bool(request.config.getoption(UPDATE_OPTION))
     test_dir = request.path.parent
     default_name = _UNSAFE_PATH_CHARACTERS.sub("_", request.node.name)
@@ -76,10 +80,10 @@ def nearest_description(start: Path) -> Path:
         FileNotFoundError: When no parent directory has one.
     """
     for directory in (start, *start.parents):
-        candidate = directory / BUILD_SCRIPT_NAME
+        candidate = directory / DESCRIPTION_NAME
         if candidate.is_file():
             return candidate
     raise FileNotFoundError(
-        f"cmake_snapshot() found no {BUILD_SCRIPT_NAME} at or above {start}. Pass the "
-        f"description's path, for example cmake_snapshot('../{BUILD_SCRIPT_NAME}')."
+        f"cmake_snapshot() found no {DESCRIPTION_NAME} at or above {start}. Pass the "
+        f"description's path, for example cmake_snapshot('../{DESCRIPTION_NAME}')."
     )
