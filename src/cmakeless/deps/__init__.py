@@ -18,7 +18,12 @@ from cmakeless.deps.download import (
     stream_to_file,
 )
 from cmakeless.deps.fetchcontent import AutoAdapter, Pin
-from cmakeless.deps.find_package import FindPackageAdapter, fill_metadata, link_targets
+from cmakeless.deps.find_package import (
+    FindPackageAdapter,
+    ProvidedAdapter,
+    fill_metadata,
+    link_targets,
+)
 from cmakeless.deps.lockfile import (
     LOCK_SCHEMA_VERSION,
     LOCKFILE_NAME,
@@ -74,6 +79,7 @@ __all__ = [
     "LockData",
     "LockedPackage",
     "Pin",
+    "ProvidedAdapter",
     "RegistryEntry",
     "ResolutionContext",
     "VcpkgAdapter",
