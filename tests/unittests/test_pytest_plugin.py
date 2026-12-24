@@ -41,7 +41,8 @@ def test_the_first_run_fails_until_a_snapshot_is_recorded(project: pytest.Pytest
     first.assert_outcomes(failed=1)
     first.stdout.fnmatch_lines(["*--update-cmake-snapshots*"])
     project.runpytest("tests", "--update-cmake-snapshots").assert_outcomes(passed=1)
-    assert (project.path / "tests" / "snapshots" / "test_cmake" / "CMakeLists.txt").is_file()
+    recorded = project.path / "tests" / "snapshots" / "test_cmake" / "CMakeLists.txt.snapshot"
+    assert recorded.is_file()
     project.runpytest("tests").assert_outcomes(passed=1)
 
 
@@ -60,7 +61,7 @@ def test_an_explicit_path_and_name_are_honoured(project: pytest.Pytester) -> Non
         "def test_cmake(cmake_snapshot):\n    cmake_snapshot('../cmakelessfile.py', name='app')\n"
     )
     project.runpytest("tests", "--update-cmake-snapshots").assert_outcomes(passed=1)
-    assert (project.path / "tests" / "snapshots" / "app" / "CMakeLists.txt").is_file()
+    assert (project.path / "tests" / "snapshots" / "app" / "CMakeLists.txt.snapshot").is_file()
 
 
 def test_the_nearest_description_is_found_above_the_tests(tmp_path: Path) -> None:
