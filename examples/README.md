@@ -7,6 +7,9 @@ $ python cmakelessfile.py   # the script is the tool
 $ cmakeless build           # the CLI finds cmakelessfile.py and runs it
 ```
 
+The one exception is `19_conan_recipe`, where Conan drives the build:
+`conan build . --build=missing`, with cmakeless installed in Conan's Python.
+
 | Example | Shows |
 |---|---|
 | [01_hello](01_hello/) | The 5-line cmakelessfile.py: one executable, one source file. |
@@ -27,6 +30,8 @@ $ cmakeless build           # the CLI finds cmakelessfile.py and runs it
 | [16_shipping](16_shipping/) | Shipping a product: an ABI-versioned shared library (`version=`, `soversion=`, hidden visibility), install components, relative RPATH, bundled runtime DLLs (`runtime_dependencies=True`), `install_files()`, a pkg-config export, CPack metadata with a license, and a labeled test with a timeout. |
 | [17_workspace](17_workspace/) | A monorepo: `cmakelessworkspace.py` lists two projects that share one `cmakeless.lock`; `cmakeless build --project editor` builds one and `--affected-since origin/main` builds only what changed. |
 | [18_quality](18_quality/) | Quality verbs: a labeled test for `cmakeless test --label unit --junit report.xml`, a libFuzzer target for `cmakeless fuzz` (left out of the default build), an asset-cooking step via `add_assets()`, and `Rules.cert() \| Rules.modern()` clang-tidy checks when clang-tidy is installed, ready for `cmakeless lint --report sarif`, `coverage`, `profile`, and `evidence`. |
+| [19_conan_recipe](19_conan_recipe/) | A Conan 2 recipe as the only project file: `conanfile.py` lists `requires = "fmt/11.2.0"`, and its `generate()` calls `project_from_conanfile(self)`, so `app.depends("fmt")` takes the version and CMake names from the Conan graph. cmakeless writes a plain `find_package()` `CMakeLists.txt` and no `cmakeless.lock`; Conan's own `CMake` helper configures and builds it. |
+| [20_build_tests](20_build_tests/) | A build description with unit tests: `pytest tests` loads `cmakelessfile.py` with `load_project()` (no CMake, no compiler), asserts links and a hardening policy on every target, and compares the generated CMake with the reviewed snapshot in `tests/snapshots/` through the `cmake_snapshot` fixture. |
 
 The generated `CMakeLists.txt` files are not committed: run any example once
 and read the output. It should look like an expert wrote it by hand; if it
