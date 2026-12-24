@@ -34,6 +34,10 @@ from cmakeless.model.nodes import (
 # cmakeless alone never invalidates a recorded snapshot.
 SNAPSHOT_TOOL_VERSION = "<version>"
 
+# Appended to every recorded file name: projects routinely gitignore generated
+# CMakeLists.txt files, which would otherwise silently drop the snapshot too.
+SNAPSHOT_SUFFIX = ".snapshot"
+
 
 class TargetView:
     """A read-only view of one target, for assertions in tests.
@@ -289,9 +293,9 @@ def assert_cmake_snapshot(
 ) -> None:
     """Fail when the generated build files differ from a recorded snapshot.
 
-    The snapshot is a directory holding one file per generated file. Review
-    and commit it like code: a diff then shows exactly how a change to the
-    description changes the CMake.
+    The snapshot is a directory holding one file per generated file, named
+    after it with a ".snapshot" suffix. Review and commit it like code: a
+    diff then shows exactly how a change to the description changes the CMake.
 
     Args:
         project: The loaded description.
@@ -349,13 +353,16 @@ def _read_snapshot(root: Path) -> dict[str, str]:
         root: The snapshot directory.
 
     Returns:
-        File text keyed by its relative path; empty when nothing is recorded.
+        File text keyed by the generated file's relative path; empty when
+        nothing is recorded.
     """
     if not root.is_dir():
         return {}
     return {
-        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
-        for path in sorted(root.rglob("*"))
+        path.relative_to(root).as_posix().removesuffix(SNAPSHOT_SUFFIX): path.read_text(
+            encoding="utf-8"
+        )
+        for path in sorted(root.rglob(f"*{SNAPSHOT_SUFFIX}"))
         if path.is_file()
     }
 
@@ -368,9 +375,9 @@ def _record_snapshot(root: Path, files: Mapping[str, str]) -> None:
         files: File text keyed by relative path.
     """
     for stale in set(_read_snapshot(root)) - set(files):
-        (root / stale).unlink()
+        (root / f"{stale}{SNAPSHOT_SUFFIX}").unlink()
     for relative, text in files.items():
-        path = root / relative
+        path = root / f"{relative}{SNAPSHOT_SUFFIX}"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
 
