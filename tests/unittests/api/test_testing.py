@@ -160,7 +160,7 @@ def test_snapshots_do_not_record_the_cmakeless_version(described: Path, tmp_path
     """Upgrading cmakeless alone never invalidates a snapshot."""
     snapshot = tmp_path / "snapshot"
     assert_cmake_snapshot(load_project(described), snapshot, update=True)
-    header = (snapshot / "CMakeLists.txt").read_text(encoding="utf-8").splitlines()[0]
+    header = (snapshot / "CMakeLists.txt.snapshot").read_text(encoding="utf-8").splitlines()[0]
     assert __version__ not in header
     assert "<version>" in header
 
@@ -173,6 +173,13 @@ def test_a_missing_snapshot_fails_with_the_command_to_record_it(
         assert_cmake_snapshot(load_project(described), tmp_path / "none")
 
 
+def test_snapshot_files_survive_gitignored_cmakelists(described: Path, tmp_path: Path) -> None:
+    """Recorded names carry a suffix, so ignoring CMakeLists.txt never drops them."""
+    snapshot = tmp_path / "snapshot"
+    assert_cmake_snapshot(load_project(described), snapshot, update=True)
+    assert sorted(path.name for path in snapshot.iterdir()) == ["CMakeLists.txt.snapshot"]
+
+
 def test_extra_and_stale_snapshot_files_are_reported_and_cleaned(
     described: Path, tmp_path: Path
 ) -> None:
@@ -180,8 +187,8 @@ def test_extra_and_stale_snapshot_files_are_reported_and_cleaned(
     snapshot = tmp_path / "snapshot"
     project: ProjectView = load_project(described)
     assert_cmake_snapshot(project, snapshot, update=True)
-    (snapshot / "old.cmake").write_text("stale\n", encoding="utf-8")
+    (snapshot / "old.cmake.snapshot").write_text("stale\n", encoding="utf-8")
     with pytest.raises(AssertionError, match=r"old\.cmake: no longer generated"):
         assert_cmake_snapshot(project, snapshot)
     assert_cmake_snapshot(project, snapshot, update=True)
-    assert not (snapshot / "old.cmake").exists()
+    assert not (snapshot / "old.cmake.snapshot").exists()
