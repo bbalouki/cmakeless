@@ -277,7 +277,9 @@ class _Target(_TargetSettings):
         """Require an external package and link its imported targets.
 
         Args:
-            spec: The package as "name/version", for example "fmt/10.2.1".
+            spec: The package as "name/version", for example "fmt/10.2.1", or
+                a bare name for a package declared with
+                project.dependencies.provide().
             components: Package components, for example Boost's "asio".
             url: Source archive URL, overriding the built-in registry.
             sha256: Archive pin to verify the download against.
