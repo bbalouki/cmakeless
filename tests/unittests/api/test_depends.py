@@ -139,3 +139,57 @@ def test_unknown_package_manager_is_rejected_at_freeze(project_dir: Path) -> Non
     project.package_manager = "npm"
     with pytest.raises(ConfigurationError, match="Unknown package manager"):
         project.freeze()
+
+
+def test_a_provided_package_is_required_by_its_bare_name(project_dir: Path) -> None:
+    """provide() supplies the version and targets a bare depends() uses."""
+    project = make_project(project_dir)
+    project.dependencies.provide("mylib", "2.1.0", cmake_name="MyLib", targets=["MyLib::core"])
+    app = project.add_executable("app", sources=["src/main.cpp"])
+    dependency = app.depends("mylib")
+    assert (dependency.name, dependency.version) == ("mylib", "2.1.0")
+    links = project.freeze().executables[0].links
+    assert LinkModel(target="MyLib::core", public=False, external=True) in links
+
+
+def test_provide_alone_adds_no_dependency(project_dir: Path) -> None:
+    """Declaring what is available never makes a target depend on it."""
+    project = make_project(project_dir)
+    project.dependencies.provide("fmt", "11.2.0")
+    assert len(project.dependencies) == 0
+
+
+def test_the_provided_version_may_be_repeated_but_not_contradicted(project_dir: Path) -> None:
+    """The matching full spec is accepted; another version is refused."""
+    project = make_project(project_dir)
+    project.dependencies.provide("fmt", "11.2.0")
+    app = project.add_executable("app", sources=["src/main.cpp"])
+    assert app.depends("fmt/11.2.0").version == "11.2.0"
+    with pytest.raises(ConfigurationError, match=r'depends\("fmt"\)'):
+        app.depends("fmt/10.2.1")
+
+
+def test_explicit_overrides_win_over_the_provided_metadata(project_dir: Path) -> None:
+    """targets= on depends() replaces the declaration's targets."""
+    project = make_project(project_dir)
+    project.dependencies.provide("fmt", "11.2.0", targets=["fmt::fmt"])
+    app = project.add_executable("app", sources=["src/main.cpp"])
+    app.depends("fmt", targets=["fmt::fmt-header-only"])
+    links = [link.target for link in project.freeze().executables[0].links]
+    assert links == ["fmt::fmt-header-only"]
+
+
+def test_a_bare_name_that_was_never_provided_explains_provide(project_dir: Path) -> None:
+    """The malformed-spec error points at provide() for bare names."""
+    project = make_project(project_dir)
+    app = project.add_executable("app", sources=["src/main.cpp"])
+    with pytest.raises(ConfigurationError, match=r"dependencies\.provide\(\)"):
+        app.depends("fmt")
+
+
+@pytest.mark.parametrize(("name", "version"), [("", "1.0"), ("fmt", "")])
+def test_provide_needs_a_name_and_a_version(project_dir: Path, name: str, version: str) -> None:
+    """An empty name or version is refused with an example."""
+    project = make_project(project_dir)
+    with pytest.raises(ConfigurationError, match=r'provide\("fmt", "11\.2\.0"\)'):
+        project.dependencies.provide(name, version)
