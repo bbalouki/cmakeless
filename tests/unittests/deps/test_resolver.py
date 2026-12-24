@@ -10,7 +10,7 @@ import pytest
 
 from cmakeless.deps.conan import ConanAdapter
 from cmakeless.deps.fetchcontent import AutoAdapter
-from cmakeless.deps.find_package import FindPackageAdapter
+from cmakeless.deps.find_package import FindPackageAdapter, ProvidedAdapter
 from cmakeless.deps.lockfile import LockedPackage, read_lockfile, write_lockfile
 from cmakeless.deps.mirror import write_mirror_map
 from cmakeless.deps.provider import DependencyProvider, ResolutionContext
@@ -83,6 +83,7 @@ def test_provider_for_maps_every_package_manager() -> None:
     assert isinstance(provider_for("find_package"), FindPackageAdapter)
     assert isinstance(provider_for("vcpkg"), VcpkgAdapter)
     assert isinstance(provider_for("conan"), ConanAdapter)
+    assert isinstance(provider_for("provided"), ProvidedAdapter)
 
 
 def test_dependency_free_tree_writes_no_lockfile(tmp_path: Path) -> None:
@@ -103,6 +104,29 @@ def test_resolution_completes_the_model_and_writes_the_lock(tmp_path: Path) -> N
     lock = read_lockfile(lock_path)
     assert lock.packages["fmt"].backend == "auto"
     assert lock.packages["fmt"].sha256 == "ab" * 32
+
+
+def test_an_inspection_can_resolve_without_touching_the_lockfile(tmp_path: Path) -> None:
+    """write_lock=False completes the model and leaves the lockfile alone."""
+    model = make_model((DependencyModel(name="fmt", version="10.2.1"),))
+    lock_path = tmp_path / "cmakeless.lock"
+    resolved = resolve_dependencies(
+        model, lock_path=lock_path, provider=FakeProvider(), write_lock=False
+    )
+    assert resolved.dependencies[0].sha256 == "ab" * 32
+    assert not lock_path.exists()
+
+
+def test_provided_packages_complete_metadata_and_write_no_lockfile(tmp_path: Path) -> None:
+    """The outer tool owns the pins, so the provided backend records none."""
+    model = replace(
+        make_model((DependencyModel(name="fmt", version="11.2.0"),)), package_manager="provided"
+    )
+    lock_path = tmp_path / "cmakeless.lock"
+    resolved = resolve_dependencies(model, lock_path=lock_path)
+    assert resolved.dependencies[0].link_targets == ("fmt::fmt",)
+    assert resolved.dependencies[0].url is None
+    assert not lock_path.exists()
 
 
 def test_dependencies_resolve_in_parallel_threads(tmp_path: Path) -> None:
