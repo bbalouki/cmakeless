@@ -16,7 +16,7 @@ from pathlib import Path
 
 from cmakeless.deps.conan import ConanAdapter
 from cmakeless.deps.fetchcontent import AutoAdapter
-from cmakeless.deps.find_package import FindPackageAdapter
+from cmakeless.deps.find_package import FindPackageAdapter, ProvidedAdapter
 from cmakeless.deps.lockfile import LockedPackage, read_lockfile, write_lockfile
 from cmakeless.deps.mirror import read_mirror_map
 from cmakeless.deps.provider import (
@@ -42,6 +42,7 @@ def provider_for(package_manager: str) -> DependencyProvider:
         "find_package": FindPackageAdapter,
         "vcpkg": VcpkgAdapter,
         "conan": ConanAdapter,
+        "provided": ProvidedAdapter,
     }
     return adapter_by_name[package_manager]()
 
@@ -54,6 +55,7 @@ def resolve_dependencies(
     provider: DependencyProvider | None = None,
     offline: bool = False,
     only: frozenset[str] | None = None,
+    write_lock: bool = True,
 ) -> ProjectModel:
     """Resolve every dependency in the tree and write the lockfile.
 
@@ -69,10 +71,13 @@ def resolve_dependencies(
             'cmakeless vendor') swaps in the local URL a build actually
             fetches from, if the package has one.
         only: With force, the package names to refresh; None refreshes all.
+        write_lock: False to leave cmakeless.lock untouched, so a read-only
+            inspection never edits the project.
 
     Returns:
         The model with every dependency completed; the same model when the
-        tree has no dependencies (and then no lockfile is written).
+        tree has no dependencies (and then no lockfile is written). Providers
+        that do not record a lock also leave the lockfile alone.
 
     Raises:
         DependencyError: When any dependency cannot be resolved.
@@ -93,16 +98,34 @@ def resolve_dependencies(
         only=only,
     )
     resolved = _resolve_parallel(provider, dependencies, context)
-    packages = {
-        name: _locked_package(dependency, provider.name)
-        for name, dependency in sorted(resolved.items())
-    }
-    write_lockfile(lock_path, packages, vcpkg_baseline=provider.lock_baseline(context))
+    if write_lock and provider.records_lock:
+        _write_resolved_lock(lock_path, resolved, provider, context)
     # The mirror map only ever substitutes the URL a *build* fetches from;
     # applying it after the lockfile is already written keeps cmakeless.lock
     # recording the canonical upstream pin, never a machine-local vendor path.
     emitted = _apply_mirror(resolved, context.mirror)
     return _replace_dependencies(model, emitted)
+
+
+def _write_resolved_lock(
+    lock_path: Path,
+    resolved: dict[str, DependencyModel],
+    provider: DependencyProvider,
+    context: ResolutionContext,
+) -> None:
+    """Record every resolved pin in cmakeless.lock.
+
+    Args:
+        lock_path: The lockfile location.
+        resolved: Completed dependencies keyed by name.
+        provider: The backend that resolved them.
+        context: The resolution context, for the vcpkg baseline.
+    """
+    packages = {
+        name: _locked_package(dependency, provider.name)
+        for name, dependency in sorted(resolved.items())
+    }
+    write_lockfile(lock_path, packages, vcpkg_baseline=provider.lock_baseline(context))
 
 
 def _apply_mirror(
