@@ -40,6 +40,17 @@ class FindPackageAdapter(DependencyProvider):
         return fill_metadata(dependency)
 
 
+class ProvidedAdapter(FindPackageAdapter):
+    """Resolves packages a tool driving cmakeless already installed.
+
+    A Conan recipe or a prepared container image owns versions and pins, so a
+    cmakeless.lock beside its own lock would only drift out of date.
+    """
+
+    name = "provided"
+    records_lock = False
+
+
 def fill_metadata(dependency: DependencyModel) -> DependencyModel:
     """Fill a dependency's find_package name and imported targets.
 
