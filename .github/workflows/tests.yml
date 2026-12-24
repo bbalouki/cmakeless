@@ -76,6 +76,13 @@ jobs:
       - name: Install package with dev dependencies
         run: uv pip install -e ".[dev]"
 
+      # The Conan recipe example runs Conan from this environment, so its
+      # generate() step imports the cmakeless under test.
+      - name: Install Conan
+        run: |
+          uv pip install "conan>=2,<3"
+          uv run conan profile detect --force
+
       # Builds every examples/ project from its real cmakelessfile.py. Run on
       # one Python version only: these exercise CMake and the compiler, not
       # the interpreter, so the matrix that matters here is the operating
