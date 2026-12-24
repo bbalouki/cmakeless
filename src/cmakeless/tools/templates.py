@@ -52,10 +52,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install cmakeless ninja
+      - run: pip install cmakeless ninja pytest
+      - run: python -m pytest -q tests/test_build_description.py
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - run: cmakeless test
+"""
+
+_BUILD_DESCRIPTION_TEST = """\
+\"\"\"Tests for the build description itself: they need no compiler and no CMake.\"\"\"
+
+from pathlib import Path
+
+from cmakeless import load_project
+
+DESCRIPTION = Path(__file__).resolve().parents[1] / "cmakelessfile.py"
+
+
+def test_the_description_declares_the_main_target() -> None:
+    project = load_project(DESCRIPTION)
+    assert "$name" in project.target_names
+
+
+# Snapshot the generated CMake so every change to it shows up in review:
+# record it once with 'pytest --update-cmake-snapshots', then commit it.
+#
+# def test_the_generated_cmake_matches_the_snapshot(cmake_snapshot) -> None:
+#     cmake_snapshot()
 """
 
 _COMMON: dict[str, str] = {
@@ -63,6 +86,7 @@ _COMMON: dict[str, str] = {
     ".clang-format": _CLANG_FORMAT,
     ".clang-tidy": _CLANG_TIDY,
     ".github/workflows/build.yml": _CI,
+    "tests/test_build_description.py": _BUILD_DESCRIPTION_TEST,
 }
 
 _MAIN = """\
