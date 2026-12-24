@@ -19,6 +19,7 @@ from cmakeless._parallel import gil_enabled, parallel_map
 from cmakeless._version import __version__
 from cmakeless.api.cache import Cache
 from cmakeless.api.commands import Command, CustomTarget
+from cmakeless.api.conan_recipe import project_from_conanfile
 from cmakeless.api.cpu import Cpu
 from cmakeless.api.dependencies import Dependencies, Dependency
 from cmakeless.api.extensions import Extension, register_extension
@@ -32,6 +33,7 @@ from cmakeless.api.rules import Rules
 from cmakeless.api.signing import Signing
 from cmakeless.api.system import Imported, System, SystemLibrary
 from cmakeless.api.targets import Executable, Library, PythonModule, Test
+from cmakeless.api.testing import ProjectView, TargetView, assert_cmake_snapshot, load_project
 from cmakeless.api.toolchains import Toolchain
 from cmakeless.api.when import When
 from cmakeless.api.workspace import WORKSPACE_SCRIPT_NAME, Workspace
@@ -90,6 +92,7 @@ __all__ = [
     "Preset",
     "Profile",
     "Project",
+    "ProjectView",
     "PythonModule",
     "RegistryEntry",
     "Rules",
@@ -100,15 +103,19 @@ __all__ = [
     "System",
     "SystemLibrary",
     "TargetInfo",
+    "TargetView",
     "Test",
     "Toolchain",
     "ToolchainError",
     "When",
     "Workspace",
     "__version__",
+    "assert_cmake_snapshot",
     "deprecated",
     "gil_enabled",
+    "load_project",
     "parallel_map",
+    "project_from_conanfile",
     "register_dependency",
     "register_extension",
     "warn_deprecated_argument",
