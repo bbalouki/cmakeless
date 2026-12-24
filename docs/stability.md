@@ -6,7 +6,7 @@ that breaks it is supposed to reach you.
 
 ## What counts as the public API
 
-Exactly three things:
+Exactly four things:
 
 1. **Every name re-exported from `cmakeless/__init__.py`**, and the signature of
    every public method on those classes. `cmakeless.__all__` is the
@@ -20,6 +20,10 @@ Exactly three things:
    codes (`0` success, `1` a CMakeless error or a failed check such as
    `diff --exit-code`, `2` a usage error), and the shape of the `--json` event
    lines (an `"event"` field naming the event class, then its fields).
+4. **The pytest plugin**: the `cmake_snapshot` fixture, its arguments, the
+   `--update-cmake-snapshots` option, and the snapshot directory layout
+   (`snapshots/<test name>/`, one `<generated file>.snapshot` file per
+   generated file).
 
 Anything else is implementation detail, including `cmakeless.model`,
 `cmakeless.emitter`, `cmakeless.driver`, and `cmakeless.deps`, every name
