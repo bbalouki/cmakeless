@@ -54,9 +54,12 @@ class DependencyProvider:
 
     Attributes:
         name: The backend name recorded in the lockfile.
+        records_lock: False when another tool owns the pins, so resolution
+            writes no cmakeless.lock.
     """
 
     name = "abstract"
+    records_lock = True
 
     def resolve(self, dependency: DependencyModel, context: ResolutionContext) -> DependencyModel:
         """Complete one dependency's metadata and pins for this backend.

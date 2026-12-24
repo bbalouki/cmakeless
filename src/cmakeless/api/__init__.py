@@ -11,6 +11,7 @@ so `from cmakeless.api import ...` reaches the whole layer-1 surface.
 from cmakeless.api.assets import SHADER_COMPILERS, ShaderArgv, shader_steps
 from cmakeless.api.cache import Cache
 from cmakeless.api.commands import Command, CustomTarget
+from cmakeless.api.conan_recipe import project_from_conanfile
 from cmakeless.api.cpu import Cpu
 from cmakeless.api.dependencies import Dependencies, Dependency
 from cmakeless.api.extensions import (
@@ -41,6 +42,14 @@ from cmakeless.api.targets import (
     TestFrameworkName,
     WhenArgument,
 )
+from cmakeless.api.testing import (
+    SNAPSHOT_SUFFIX,
+    SNAPSHOT_TOOL_VERSION,
+    ProjectView,
+    TargetView,
+    assert_cmake_snapshot,
+    load_project,
+)
 from cmakeless.api.toolchains import Toolchain
 from cmakeless.api.when import When
 from cmakeless.api.workflows import WORKFLOW_VERBS, run_workflow
@@ -58,6 +67,8 @@ __all__ = [
     "DEFAULT_BUILD_DIR_NAME",
     "EXTENSION_ENTRY_POINT_GROUP",
     "SHADER_COMPILERS",
+    "SNAPSHOT_SUFFIX",
+    "SNAPSHOT_TOOL_VERSION",
     "TEMPLATE_ENTRY_POINT_GROUP",
     "TOOLCHAIN_ENTRY_POINT_GROUP",
     "WORKFLOW_VERBS",
@@ -84,6 +95,7 @@ __all__ = [
     "Preset",
     "Profile",
     "Project",
+    "ProjectView",
     "PythonBindingName",
     "PythonModule",
     "Rules",
@@ -94,6 +106,7 @@ __all__ = [
     "StepStarted",
     "System",
     "SystemLibrary",
+    "TargetView",
     "Test",
     "TestFrameworkName",
     "Toolchain",
@@ -101,9 +114,12 @@ __all__ = [
     "WhenArgument",
     "WindowsSigning",
     "Workspace",
+    "assert_cmake_snapshot",
     "check_file_reference",
     "check_module_path",
     "load_extension",
+    "load_project",
+    "project_from_conanfile",
     "register_extension",
     "run_workflow",
     "shader_steps",

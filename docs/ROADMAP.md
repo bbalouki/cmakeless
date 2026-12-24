@@ -25,6 +25,7 @@ Versioning follows Semantic Versioning 2.0.0 throughout: breaking API changes bu
 | 10    | v1.1    | Quality verbs                                                                     |
 | 11    | v1.1    | Scale                                                                             |
 | 12    | v1.1    | Ecosystem formats                                                                 |
+| 13    | v1.2    | Testable descriptions and Conan recipes                                           |
 
 Scope is the fixed variable, order is the promise.
 
@@ -48,6 +49,7 @@ flowchart LR
     P9 --> P10["Phase 10<br/>Quality verbs"]
     P10 --> P11["Phase 11<br/>Scale"]
     P11 --> P12["Phase 12 · v1.1<br/>Ecosystem formats"]
+    P12 --> P13["Phase 13 · v1.2<br/>Testable descriptions"]
 ```
 
 Every phase gates the next: nothing in Phase _N_ + 1 starts until Phase _N_'s exit criterion is met, so the diagram above is also the dependency graph, not just a calendar.
@@ -267,6 +269,21 @@ run; the exit criteria below are covered by unit tests, the
 **Exit criterion:** a module library emits its `FILE_SET CXX_MODULES` install and `CXX_MODULES_DIRECTORY` export, and a CPS export raises only its own project's floor.
 
 **Deferred, honestly:** `import std` (still experimental upstream, see Phase 5.6); a VS Code extension (the `--json` event stream and `cmakeless explain` are the protocol it will build on); macOS notarization (`codesign` signing ships, `notarytool` submission needs Apple credentials a build tool should not hold); OSV vulnerability lookups in `cmakeless audit` (C++ packages have no consistent ecosystem identifier there yet, so `audit` reports provenance and curated versions instead); and whole-target `when=` gating, which would need every consumer to carry the same condition.
+
+## Phase 13: Testable descriptions and Conan recipes, v1.2.0
+
+Two requests from users shaped this phase: build scripts are almost never
+tested (a comment from a C++ developer reviewing cmakeless), and Conan users
+want `conanfile.py` to be their only project file (issue #45).
+
+- `load_project()`, `ProjectView`, and `TargetView` load a description without building and expose its targets, links, defines, and per-target CMake for assertions.
+- `assert_cmake_snapshot()` and the `cmake_snapshot` pytest fixture (registered through the `pytest11` entry point) record the generated CMake for review; `--update-cmake-snapshots` records it.
+- Every `init` template ships `tests/test_build_description.py`, run by its CI.
+- `project.dependencies.provide()`, bare-name `depends("fmt")` for provided packages, and the `"provided"` package manager: `find_package()` only, no lockfile.
+- `project_from_conanfile(self)` builds a project from a Conan recipe's graph inside `generate()`, without importing Conan.
+- The FAQ records why the build is described in Python and not C++, and why Python then CMake then Ninja is not overkill.
+
+**Exit criterion:** a Conan recipe with `requires = "fmt/11.2.0"` builds through `conan build .` with cmakeless writing its `CMakeLists.txt` and no lockfile (example 19), and a project's own pytest suite checks its targets and a recorded CMake snapshot without CMake or a compiler (example 20).
 
 ## Beyond 1.0 (unscheduled, honestly)
 

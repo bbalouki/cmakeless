@@ -786,6 +786,54 @@ $ cmakeless build --json        # one JSON object per progress event
 $ cmakeless test --junit report.xml
 ```
 
+### Unit test the build description
+
+```python
+# tests/test_build_description.py
+from cmakeless import load_project
+
+
+def test_app_links_the_engine() -> None:
+    project = load_project("cmakelessfile.py")
+    assert project.target("app").links_to("engine")
+
+
+def test_the_generated_cmake_matches_the_snapshot(cmake_snapshot) -> None:
+    cmake_snapshot()
+```
+
+```console
+$ pytest tests --update-cmake-snapshots   # record once, review, commit
+$ pytest tests                            # fails with a diff when the CMake changes
+```
+
+See [Testing build descriptions](testing.md).
+
+### Keep `conanfile.py` as the only project file
+
+```python
+def generate(self):
+    from cmakeless import project_from_conanfile
+
+    project = project_from_conanfile(self)
+    project.add_executable("app", sources=["src/main.cpp"]).depends("fmt")
+    project.generate()
+```
+
+```console
+$ conan build . --build=missing
+```
+
+See [Conan recipes](conan.md).
+
+### Use packages a container image already installed
+
+```python
+project.package_manager = "provided"
+project.dependencies.provide("fmt", "11.2.0")
+app.depends("fmt")  # find_package(fmt 11.2.0 REQUIRED), no fetch, no lockfile
+```
+
 ## The Escape Hatch
 
 ### Drop to raw CMake for the 1%

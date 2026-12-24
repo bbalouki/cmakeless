@@ -11,6 +11,7 @@ per-target-kind variations, which is what keeps the output uniform and boring.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -95,6 +96,9 @@ _APPLE_PLATFORMS = "$<PLATFORM_ID:Darwin,iOS,tvOS,watchOS,visionOS>"
 # The policy floor set around each fetched dependency, so packages that still
 # declare cmake_minimum_required() below 3.5 configure under CMake 4.
 _LEGACY_POLICY_FLOOR = "3.5"
+
+# The version shape find_package() accepts: up to four dot-separated integers.
+_CMAKE_VERSION = re.compile(r"\d+(?:\.\d+){0,3}")
 
 
 def emit_cmakelists(model: ProjectModel, *, tool_version: str) -> str:
@@ -745,6 +749,9 @@ class _CMakeListsVisitor:
         elif self._model.package_manager == "conan":
             comment = "provided by Conan (see conanfile.txt)"
             arguments = f"{name} REQUIRED"
+        elif self._model.package_manager == "provided":
+            comment = "provided by the tool driving this build"
+            arguments = f"{name}{_cmake_version_argument(dependency.version)} REQUIRED"
         else:
             comment = "system package, version-checked by find_package()"
             arguments = f"{name} {dependency.version} REQUIRED"
@@ -1606,6 +1613,21 @@ def _pch_token(header: str) -> str:
     if header.startswith("<") and header.endswith(">"):
         return header
     return f'"{header}"'
+
+
+def _cmake_version_argument(version: str) -> str:
+    """Render a find_package() version argument, when CMake can compare it.
+
+    Package managers allow versions such as "cci.20230101" that CMake rejects
+    as a find_package() argument, so those are left to the provider to check.
+
+    Args:
+        version: The package version.
+
+    Returns:
+        " <version>" for a dotted numeric version, otherwise "".
+    """
+    return f" {version}" if _CMAKE_VERSION.fullmatch(version) else ""
 
 
 def _components_suffix(dependency: DependencyModel) -> str:

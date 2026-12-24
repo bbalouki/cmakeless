@@ -42,6 +42,9 @@ nav:
       - Architecture: ARCHITECTURE.md
       - Tutorial: tutorial.md
       - Cookbook: cookbook.md
+      - Testing Build Descriptions: testing.md
+      - Conan Recipes: conan.md
+      - FAQ: faq.md
       - Features: FEATURES.md
       - Migration Guide: migration.md
       - Stability Promise: stability.md

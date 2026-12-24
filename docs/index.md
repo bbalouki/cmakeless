@@ -21,6 +21,11 @@ the docstrings on `cmakeless` and everything it re-exports.
   "cross-compile for ARM", "use a private dependency mirror").
 - [Migration guide](migration.md): Introducing CMakeless into an existing,
   hand-written CMake project.
+- [Testing build descriptions](testing.md): Unit tests and reviewed CMake
+  snapshots for `cmakelessfile.py`, with no compiler needed.
+- [Conan recipes](conan.md): Keep `conanfile.py` as the only project file.
+- [FAQ](faq.md): Design questions, including why descriptions are Python and
+  not C++.
 - [Benchmarks](benchmarks.md): Measured parallelism wins, with the method
   behind them.
 - [API Reference](reference/cmakeless/index.md): Every public class and function,

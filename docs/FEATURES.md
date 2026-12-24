@@ -76,7 +76,8 @@ app.depends("boost/1.84.0", components=["asio", "beast"])
 - system packages via `find_package` when present and version-compatible,
 - source builds via `FetchContent` with pinned URL and hash,
 - **vcpkg** or **Conan** when the project opts in (`project.package_manager = "vcpkg"`),
-- generation of the corresponding manifest (`vcpkg.json`, `conanfile.txt`) so the package manager's own tooling still works.
+- generation of the corresponding manifest (`vcpkg.json`, `conanfile.txt`) so the package manager's own tooling still works,
+- packages **provided** by a tool that drives cmakeless (a Conan recipe, a prepared image) with `project.package_manager = "provided"`: plain `find_package()`, no fetch, no lockfile (see [section 22](#22-conan-recipes-and-provided-packages)).
 
 ```mermaid
 flowchart TD
@@ -84,6 +85,7 @@ flowchart TD
 
     Manager -- "vcpkg" --> Vcpkg["vcpkg adapter:<br/>generate/update vcpkg.json,<br/>wire the vcpkg toolchain file"]
     Manager -- "conan" --> Conan["Conan adapter:<br/>generate/update conanfile.txt,<br/>run the Conan install step"]
+    Manager -- "provided" --> Provided["find_package() only:<br/>the driving tool owns versions and pins"]
     Manager -- "unset (default)" --> FindPkg{"find_package(fmt)<br/>found and version-compatible?"}
 
     FindPkg -- "yes" --> System["Link the system package's real target: fmt::fmt"]
@@ -97,7 +99,7 @@ flowchart TD
 
 What that one line replaces in raw CMake: the `find_package`-or-`FetchContent` fallback dance, `FetchContent_Declare`/`FetchContent_MakeAvailable` ceremony, remembering the exported target name (`fmt::fmt` is not `fmt`), and toolchain-file plumbing for vcpkg.
 
-Resolution runs in parallel threads on free-threaded Python, one per dependency. And every resolution writes `cmakeless.lock`, so CI and teammates get byte-identical dependency trees.
+Resolution runs in parallel threads on free-threaded Python, one per dependency. And every resolution (except in `"provided"` mode, where another tool owns the pins) writes `cmakeless.lock`, so CI and teammates get byte-identical dependency trees.
 
 ```python
 project.dependencies.lock()  # refresh the lockfile explicitly
@@ -672,6 +674,48 @@ $ cmakeless build --target app -j 8 --config Release -v --fresh -D FEATURE=ON --
 The importer reads the CMake File API codemodel (never CMake text) and marks what it cannot express with `# TODO(import)`. Templates: `app`, `library`, `game`, `embedded`, `python-ext`, `low-latency`, plus any installed `cmakeless.templates` plugin. `--json` streams every progress event as one JSON line for IDEs and CI.
 
 **Workspaces:** a `cmakelessworkspace.py` with `Workspace(lockfile=...)` and `ws.add("engine")` builds several projects against one lockfile, with `--project NAME` and `--affected-since origin/main`. **Caches:** `project.cache = Cache.sccache(backend="s3", bucket_env="SCCACHE_BUCKET")`. **Plugins:** `target.extend("name", ...)` runs an installed `cmakeless.extensions` plugin, its output fenced with the plugin's name and version.
+
+---
+
+## 21. Tests for the Build Itself
+
+Build scripts are code that almost nobody tests. A `cmakelessfile.py` is Python, so it can be:
+
+```python
+from cmakeless import load_project
+
+
+def test_every_target_is_hardened() -> None:
+    project = load_project("cmakelessfile.py")  # no CMake, no compiler, no files written
+    assert project.target("app").links_to("fmt::fmt")
+    for name in project.target_names:
+        assert "/guard:cf" in project.target(name).cmake()
+
+
+def test_the_generated_cmake_matches_the_snapshot(cmake_snapshot) -> None:
+    cmake_snapshot()  # pytest --update-cmake-snapshots to record
+```
+
+**We handle:** loading the description in description mode (its `project.build()` only registers the project), read-only `ProjectView` and `TargetView` objects (`kind`, `sources`, `links`, `defines`, `links_to()`, and the exact CMake each target contributes), in-memory generation with offline dependency resolution that never rewrites `cmakeless.lock`, and a pytest plugin with the `cmake_snapshot` fixture that records one file per generated file, fails with a unified diff on any change, and ignores the cmakeless version so upgrades alone never break snapshots. Every `cmakeless init` template ships `tests/test_build_description.py`, and its CI runs it before the build. Guide: [Testing build descriptions](testing.md).
+
+---
+
+## 22. Conan Recipes and Provided Packages
+
+```python
+class GreeterRecipe(ConanFile):
+    requires = "fmt/11.2.0"
+    generators = "CMakeDeps", "CMakeToolchain"
+
+    def generate(self):
+        from cmakeless import project_from_conanfile
+
+        project = project_from_conanfile(self)
+        project.add_executable("greeter", sources=["src/main.cpp"]).depends("fmt")
+        project.generate()
+```
+
+**We handle:** the project root, name, version, and C++ standard from the recipe and its profile; every host package declared under the config-file and target names CMakeDeps generates (honouring `cmake_file_name` and `cmake_target_name`); `depends("fmt")` taking the version from the graph and rejecting a contradicting one; plain `find_package()` calls (version omitted where CMake cannot compare it); and no `cmakeless.lock`, because Conan owns the pins. Conan keeps the build lifecycle, and cmakeless never imports Conan. Outside Conan, `project.dependencies.provide("fmt", "11.2.0")` with `package_manager = "provided"` serves any tool that installs packages first. Guide: [Conan recipes](conan.md).
 
 ---
 

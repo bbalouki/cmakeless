@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.2.0]
+
+Build descriptions you can test, and Conan recipes as the only project file
+(ROADMAP.md Phase 13). Every change is additive: the public API golden
+snapshot only gained names, and the generated CMake for an unchanged
+description is identical.
+
+### Added
+
+- **Tests for the build itself.** `load_project()` runs a `cmakelessfile.py`
+  without configuring, compiling, downloading, or writing anything, and
+  returns a `ProjectView` with `target_names`, `dependencies`,
+  `subproject()`, `cmake()` (every generated file, in memory), and
+  `target()`. A `TargetView` exposes `kind`, `sources`, `links`, `defines`,
+  `links_to()`, and the exact CMake the target contributes.
+- **CMake snapshots.** `assert_cmake_snapshot()` and the `cmake_snapshot`
+  pytest fixture, registered automatically through a `pytest11` entry point,
+  compare the generated CMake with a reviewed copy and fail with a unified
+  diff. `pytest --update-cmake-snapshots` records it. Snapshot headers show
+  `<version>`, so upgrading cmakeless alone never breaks them, and recorded
+  files carry a `.snapshot` suffix so `.gitignore` rules for generated
+  `CMakeLists.txt` files never drop them.
+- **Templates ship a build test.** Every `cmakeless init` template writes
+  `tests/test_build_description.py`, and its CI workflow runs it.
+- **Conan recipes.** `project_from_conanfile(self)`, called from a recipe's
+  `generate()`, takes the root, name, version, and C++ standard from the
+  recipe and declares every host package under the names CMakeDeps
+  generates. Conan keeps the packages and the build; cmakeless never imports
+  Conan.
+- **Provided packages.** `project.dependencies.provide(name, version, ...)`
+  declares a package another tool already installed, so `depends("fmt")`
+  works by bare name; a contradicting version is an error. The new
+  `"provided"` package manager emits plain `find_package()` calls (without a
+  version CMake cannot compare) and writes no `cmakeless.lock`.
+- Examples 19 (`conanfile.py` as the only project file) and 20 (policy and
+  snapshot tests for a description), plus guides for testing descriptions,
+  Conan recipes, and an FAQ explaining why descriptions are Python, not C++.
+
 ## [1.1.0]
 
 The industry release (ROADMAP.md Phases 6 to 12). Every change is additive:

@@ -143,7 +143,8 @@ class Project:
         warnings: Warning preset name ("strict", "default", or "none");
             plain attribute, assign to change it.
         package_manager: Dependency strategy ("auto", "find_package",
-            "vcpkg", or "conan"); plain attribute, assign to change it.
+            "vcpkg", "conan", or "provided"); plain attribute, assign to
+            change it.
         cache: True (the default) to wire ccache/sccache as the compiler
             launcher when one is on PATH; plain attribute, assign to
             change it.

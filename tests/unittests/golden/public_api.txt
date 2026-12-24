@@ -75,6 +75,7 @@ class Dependencies
     __init__(self, project: 'Project') -> 'None'
     add(self, spec: 'str', *, components: 'Sequence[str]' = (), url: 'str | None' = None, sha256: 'str | None' = None, cmake_name: 'str | None' = None, targets: 'Sequence[str]' = ()) -> 'Dependency'
     lock(self) -> 'Path'
+    provide(self, name: 'str', version: 'str', *, cmake_name: 'str | None' = None, targets: 'Sequence[str]' = ()) -> 'None'
     sbom(self, *, format: 'str' = 'cyclonedx', output: 'str | Path | None' = None) -> 'Path'
     vendor(self, *, directory: 'str | Path | None' = None) -> 'Path'
 
@@ -201,6 +202,18 @@ class Project
     targets_info(self) -> 'tuple[TargetInfo, ...]'
     test(self) -> 'None'
 
+class ProjectView
+    __init__(self, project: 'Project') -> 'None'
+    cmake(self, *, tool_version: 'str | None' = None) -> 'dict[str, str]'
+    dependencies: property
+    model: property
+    name: property
+    project: property
+    subproject(self, path: 'str | Path') -> 'ProjectView'
+    target(self, name: 'str') -> 'TargetView'
+    target_names: property
+    version: property
+
 class PythonModule(_Target)
     __init__(self, name: 'str', sources: 'Sequence[str]', *, binding: 'PythonBindingName' = 'pybind11', stubs: 'bool' = True, install: 'bool' = True, python_version: 'str | None' = None, script: 'str', dependencies: 'Dependencies') -> 'None'
     add_module_sources(self, *modules: 'str') -> 'None'
@@ -279,6 +292,17 @@ class TargetInfo
     sources: member_descriptor
     type: member_descriptor
 
+class TargetView
+    __init__(self, project: 'ProjectModel', target: 'CompiledModel') -> 'None'
+    cmake(self) -> 'str'
+    defines: property
+    kind: property
+    links: property
+    links_to(self, name: 'str') -> 'bool'
+    model: property
+    name: property
+    sources: property
+
 class Test(_Target)
     __init__(self, name: 'str', sources: 'Sequence[str]', *, framework: 'TestFrameworkName' = 'gtest', script: 'str', dependencies: 'Dependencies') -> 'None'
     add_module_sources(self, *modules: 'str') -> 'None'
@@ -329,11 +353,17 @@ class Workspace
 
 __version__: str
 
+def assert_cmake_snapshot(project: 'ProjectView', directory: 'str | Path', *, update: 'bool' = False) -> 'None'
+
 def deprecated(*, replacement: 'str', removed_in: 'str') -> 'Callable[[_Function], _Function]'
 
 def gil_enabled() -> 'bool'
 
+def load_project(script: 'str | Path' = 'cmakelessfile.py') -> 'ProjectView'
+
 def parallel_map(function: 'Callable[[T], R]', items: 'Sequence[T]') -> 'list[R]'
+
+def project_from_conanfile(conanfile: '_Conanfile', *, name: 'str | None' = None, version: 'str | None' = None, cpp_std: 'int | None' = None, warnings: 'str' = 'default', c_std: 'int | None' = None, profile: 'Profile | None' = None) -> 'Project'
 
 def register_dependency(name: 'str', entry: 'RegistryEntry') -> 'None'
 

@@ -20,6 +20,8 @@ from cmakeless.tools.templates import TEMPLATES, available_templates, render_tem
 
 requires_cmake = pytest.mark.skipif(shutil.which("cmake") is None, reason="cmake is not on PATH")
 
+pytest_plugins = ["pytester"]
+
 
 @pytest.mark.parametrize("template", sorted(TEMPLATES))
 def test_every_template_renders_valid_python_and_ci(template: str) -> None:
@@ -28,6 +30,18 @@ def test_every_template_renders_valid_python_and_ci(template: str) -> None:
     ast.parse(files["cmakelessfile.py"])
     assert ".github/workflows/build.yml" in files
     assert "$name" not in "".join(files)
+
+
+@pytest.mark.parametrize("template", sorted(TEMPLATES))
+def test_every_template_ships_a_build_test_that_passes_first_time(
+    template: str, pytester: pytest.Pytester
+) -> None:
+    """The scaffolded build-description test runs green before any edit."""
+    for relative, text in render_template(template, "demo").items():
+        path = pytester.path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    pytester.runpytest("tests/test_build_description.py").assert_outcomes(passed=1)
 
 
 def test_unknown_templates_list_the_known_ones() -> None:

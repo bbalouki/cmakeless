@@ -77,6 +77,11 @@ Issues = "https://github.com/bbalouki/cmakeless/issues"
 [project.scripts]
 cmakeless = "cmakeless.cli:main"
 
+# pytest discovers the cmake_snapshot fixture through this entry point. The
+# plugin is a separate package so loading it never imports cmakeless itself.
+[project.entry-points.pytest11]
+cmakeless = "cmakeless_pytest"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
@@ -111,7 +116,7 @@ docs = [
 path = "src/cmakeless/_version.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cmakeless"]
+packages = ["src/cmakeless", "src/cmakeless_pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
