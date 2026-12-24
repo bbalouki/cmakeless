@@ -9,11 +9,13 @@ usage fails here rather than in somebody's first five minutes.
 The two build tests carry the "integration" marker and are deselected from
 a plain 'pytest' run, because they invoke real CMake and compilers and some
 of them fetch dependencies. Run them with 'pytest -m integration'. The two
-consistency checks are instant and always run.
+consistency checks, and the check that example 20's own build tests pass,
+are instant and always run.
 
 Gated the same way the end-to-end unit tests are: examples that only
 generate need CMake on PATH, and examples that fetch dependencies also need
-CMAKELESS_NETWORK_TESTS=1.
+CMAKELESS_NETWORK_TESTS=1. The Conan recipe example also needs conan on PATH,
+with cmakeless importable from Conan's Python.
 """
 
 from __future__ import annotations
@@ -37,8 +39,20 @@ requires_cmake = pytest.mark.skipif(shutil.which("cmake") is None, reason="cmake
 # Examples whose dependencies are fetched from the network, or whose
 # toolchains/SDKs are not present on an ordinary machine.
 NETWORK_EXAMPLES = frozenset(
-    {"04_dependencies", "05_testing", "07_python_module", "08_capstone", "11_portability"}
+    {
+        "04_dependencies",
+        "05_testing",
+        "07_python_module",
+        "08_capstone",
+        "11_portability",
+        "19_conan_recipe",
+    }
 )
+
+# A Conan recipe is the single project file here: Conan drives the build.
+CONAN_RECIPE_NAME = "conanfile.py"
+
+pytest_plugins = ["pytester"]
 
 # Examples needing a CMake newer than the project-wide floor.
 MODULES_EXAMPLES = frozenset({"13_cxx_modules"})
@@ -63,16 +77,24 @@ def _copy_example(source: Path, destination: Path) -> Path:
 
 
 def _description(directory: Path) -> str:
-    """The example's entry script: a project description or a workspace."""
-    if (directory / BUILD_SCRIPT_NAME).is_file():
-        return BUILD_SCRIPT_NAME
+    """The example's entry script: a project description, a workspace, or a recipe."""
+    for name in (BUILD_SCRIPT_NAME, CONAN_RECIPE_NAME):
+        if (directory / name).is_file():
+            return name
     return WORKSPACE_SCRIPT_NAME
 
 
 def _run_example(directory: Path) -> subprocess.CompletedProcess[str]:
     """Execute one example's build description the way a user would."""
+    if _description(directory) == CONAN_RECIPE_NAME:
+        conan = shutil.which("conan")
+        if conan is None:
+            pytest.skip("the Conan recipe example needs conan on PATH")
+        command = [conan, "build", ".", "--build=missing"]
+    else:
+        command = [sys.executable, _description(directory)]
     return subprocess.run(
-        [sys.executable, _description(directory)],
+        command,
         cwd=directory,
         capture_output=True,
         text=True,
@@ -92,6 +114,12 @@ def test_every_example_is_listed_in_the_catalogue(example: Path) -> None:
     """Every example is listed in the catalogue."""
     catalogue = (EXAMPLES_DIR / "README.md").read_text(encoding="utf-8")
     assert f"({example.name}/)" in catalogue
+
+
+def test_the_build_tests_example_passes_its_own_tests(pytester: pytest.Pytester) -> None:
+    """Example 20's description tests and recorded snapshot stay in step with cmakeless."""
+    shutil.copytree(EXAMPLES_DIR / "20_build_tests", pytester.path, dirs_exist_ok=True)
+    pytester.runpytest("tests").assert_outcomes(passed=4)
 
 
 @pytest.mark.integration
