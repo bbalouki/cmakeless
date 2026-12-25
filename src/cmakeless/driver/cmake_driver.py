@@ -526,6 +526,8 @@ def run_program(executable: Path, arguments: Sequence[str]) -> int:
             f"The built program {executable} does not exist. Build it first, or "
             f"check the target name with 'cmakeless explain'."
         )
+    # Without this, a redirected log shows the program's output before ours.
+    sys.stdout.flush()
     return subprocess.run([str(executable), *arguments], check=False).returncode
 
 
