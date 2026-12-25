@@ -1,4 +1,4 @@
-"""Quality verbs: coverage, fuzzing, profile-guided optimization, profiling, lint.
+"""Measured runs: coverage, fuzzing, profile-guided optimization, and profiling.
 
 Each instrumented run gets a build tree of its own (build/coverage,
 build/pgo-generate, ...), so the normal build is never rebuilt or polluted.
@@ -18,7 +18,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cmakeless._version import __version__
 from cmakeless.api import _context
 from cmakeless.api._runs import build_options, test_options
 from cmakeless.driver.cmake_driver import BuildOptions, run_program
@@ -30,16 +29,21 @@ from cmakeless.driver.insight import (
     header_costs,
     read_ninja_log,
 )
-from cmakeless.driver.sarif import Finding, parse_clang_tidy, to_sarif
+from cmakeless.driver.profilers import record_profile, select_profiler, view_profile
+from cmakeless.driver.toolbox import TOOLBOX
 from cmakeless.emitter.instrumentation import CLANG_PROFDATA_NAME, PGO_DIRECTORY_VARIABLE
-from cmakeless.errors import ConfigurationError, ToolchainError
+from cmakeless.errors import CmakelessError, ConfigurationError, ToolchainError
 
 if TYPE_CHECKING:
     from cmakeless.api.project import Project
 
 _TOP = 10
+_OPTIMIZED_BUILD = "RelWithDebInfo"
+
+# gcovr reports which threshold failed as a bit in its exit code.
+_GCOVR_BELOW_LINE_MINIMUM = 2
+
 _PCH_HINT_FLOOR_US = 2_000_000
-_COMPILE_COMMANDS = "compile_commands.json"
 
 
 @contextmanager
@@ -62,6 +66,9 @@ def run_coverage(project: Project) -> None:
 
     Args:
         project: The project being measured.
+
+    Raises:
+        CmakelessError: When coverage is below the policy's minimum.
     """
     with _instrumented("coverage"):
         prepared = project._prepare()
@@ -69,22 +76,44 @@ def run_coverage(project: Project) -> None:
         prepared.driver.build(build_options())
         prepared.driver.test(test_options(), build=build_options())
         compiler = _cxx_compiler_id(prepared.driver.cmake_info())
-    report = prepared.build_dir / "report"
-    report.mkdir(parents=True, exist_ok=True)
-    gcovr = shutil.which("gcovr")
+    gcovr = TOOLBOX["gcovr"].find()
     if gcovr is None:
         print(
             f"[cmakeless] Tests ran with coverage; raw data is in {prepared.build_dir}. "
-            f"Install gcovr (pip install gcovr) for HTML and Cobertura reports."
+            f"For HTML and Cobertura reports: {TOOLBOX['gcovr'].install_hint()}"
         )
         return
-    command = [gcovr, "--root", str(project.root), "--object-directory", str(prepared.build_dir)]
+    _write_coverage_report(project, gcovr, prepared.build_dir, compiler)
+
+
+def _write_coverage_report(project: Project, gcovr: str, build_dir: Path, compiler: str) -> None:
+    """Turn raw coverage data into HTML and Cobertura reports.
+
+    Args:
+        project: The project being measured.
+        gcovr: The gcovr executable.
+        build_dir: The instrumented build tree.
+        compiler: The C++ compiler id, which decides who reads the raw data.
+
+    Raises:
+        CmakelessError: When gcovr fails or coverage is below the minimum.
+    """
+    report = build_dir / "report"
+    report.mkdir(parents=True, exist_ok=True)
+    command = [gcovr, "--root", str(project.root), "--object-directory", str(build_dir)]
     if compiler in ("Clang", "AppleClang"):
         command.extend(("--gcov-executable", "llvm-cov gcov"))
     command.extend(("--exclude", ".*/_deps/.*", "--exclude", ".*/build/.*"))
     command.extend(("--html-details", str(report / "index.html")))
     command.extend(("--cobertura", str(report / "cobertura.xml"), "--print-summary"))
-    subprocess.run(command, check=True)
+    minimum = project.quality.min_coverage if project.quality is not None else None
+    if minimum is not None:
+        command.extend(("--fail-under-line", str(minimum)))
+    exit_code = subprocess.run(command, check=False).returncode
+    if exit_code & _GCOVR_BELOW_LINE_MINIMUM and minimum is not None:
+        raise CmakelessError(f"Line coverage is below the {minimum}% this project requires.")
+    if exit_code != 0:
+        raise CmakelessError(f"gcovr failed with exit code {exit_code}.")
     print(f"[cmakeless] Wrote {report / 'index.html'} and {report / 'cobertura.xml'}")
 
 
@@ -117,20 +146,39 @@ def run_fuzz(project: Project) -> None:
             f"'cmakeless fuzz {options.subject}' needs a target declared with "
             f"project.add_fuzz_target(); this project declares: {', '.join(names) or 'none'}."
         )
-    prepared = project._prepare()
-    project._configure(prepared.driver)
-    prepared.driver.build(BuildOptions(target=options.subject, jobs=options.jobs))
-    corpus = project.root / "fuzz" / "corpus" / options.subject
-    artifacts = project.root / "fuzz" / "artifacts" / options.subject
+    exit_code = fuzz_target(project, options.subject, options.fuzz_seconds)
+    if exit_code != 0:
+        sys.exit(exit_code)
+
+
+def fuzz_target(project: Project, name: str, seconds: int) -> int:
+    """Build a fuzz target and run it against its corpus.
+
+    Args:
+        project: The project that declares it.
+        name: The fuzz target.
+        seconds: How long to run.
+
+    Returns:
+        The fuzzer's exit code; anything but 0 means it found a crash.
+    """
+    jobs = _context.active_run_options().jobs
+    with _instrumented("fuzz"):
+        prepared = project._prepare()
+        # Fuzzing is a race against the clock, so the code runs optimized.
+        project._configure(prepared.driver, defines=(("CMAKE_BUILD_TYPE", _OPTIMIZED_BUILD),))
+    prepared.driver.build(BuildOptions(target=name, jobs=jobs, config=_OPTIMIZED_BUILD))
+    corpus = project.root / "fuzz" / "corpus" / name
+    artifacts = project.root / "fuzz" / "artifacts" / name
     corpus.mkdir(parents=True, exist_ok=True)
     artifacts.mkdir(parents=True, exist_ok=True)
-    binary = _built_binary(prepared.driver.targets_info(), options.subject, prepared.build_dir)
-    arguments = [str(corpus), f"-max_total_time={options.fuzz_seconds}"]
+    binary = _built_binary(prepared.driver.targets_info(), name, prepared.build_dir)
+    arguments = [str(corpus), f"-max_total_time={seconds}"]
     arguments.append(f"-artifact_prefix={artifacts.as_posix()}/")
     exit_code = run_program(binary, arguments)
     if exit_code != 0:
         print(f"[cmakeless] The fuzzer found a crash; reproducers are in {artifacts}")
-        sys.exit(exit_code)
+    return exit_code
 
 
 def _built_binary(infos: tuple[TargetInfo, ...], name: str, build_dir: Path) -> Path:
@@ -267,79 +315,32 @@ def _print_profile(steps: list[StepTime], headers: list[HeaderCost]) -> None:
             )
 
 
-def run_lint_report(project: Project) -> None:
-    """Run clang-tidy over every project source and report the findings.
+def run_perf(project: Project) -> None:
+    """Build one executable with symbols, profile a run, and show where time went.
 
     Args:
-        project: The project being analyzed.
+        project: The project that declares the executable.
 
     Raises:
-        ToolchainError: When clang-tidy is not on PATH.
+        ConfigurationError: When no target was named.
+        ToolchainError: When no profiler is installed.
     """
     options = _context.active_run_options()
-    prepared = project._prepare()
-    project._configure(prepared.driver)
-    command = list(prepared.model.lint_clang_tidy or ("clang-tidy",))
-    if shutil.which(command[0]) is None:
-        raise ToolchainError(f"'{command[0]}' is not on PATH; install LLVM's clang-tidy.")
-    findings: list[Finding] = []
-    for source in _project_sources(project.root, prepared.build_dir):
-        completed = subprocess.run(
-            [*command, "-p", str(prepared.build_dir), str(source)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        findings.extend(parse_clang_tidy(completed.stdout))
-    _write_lint_report(project, findings, options.report, options.output)
-    if findings and options.exit_code:
-        sys.exit(1)
-
-
-def _project_sources(root: Path, build_dir: Path) -> list[Path]:
-    """List the compiled sources that belong to the project itself.
-
-    Args:
-        root: The project root.
-        build_dir: The configured build tree, holding compile_commands.json.
-
-    Returns:
-        Absolute source paths, excluding fetched dependencies and generated files.
-    """
-    database = build_dir / _COMPILE_COMMANDS
-    if not database.is_file():
-        return []
-    entries = json.loads(database.read_text(encoding="utf-8"))
-    sources = set()
-    for entry in entries:
-        path = Path(entry["file"])
-        path = path if path.is_absolute() else Path(entry["directory"]) / path
-        if path.is_relative_to(root) and not path.is_relative_to(root / "build"):
-            sources.add(path.resolve())
-    return sorted(sources)
-
-
-def _write_lint_report(
-    project: Project, findings: list[Finding], report: str, output: str | None
-) -> None:
-    """Print findings as text, or write them as SARIF.
-
-    Args:
-        project: The project, for its root.
-        findings: The collected findings.
-        report: "text" or "sarif".
-        output: Where to write the SARIF file, or None for stdout.
-    """
-    if report == "sarif":
-        sarif = to_sarif(findings, root=project.root, tool_version=__version__)
-        document = json.dumps(sarif, indent=2)
-        if output is None:
-            print(document)
-        else:
-            Path(output).write_text(document + "\n", encoding="utf-8", newline="\n")
-            print(f"[cmakeless] Wrote {len(findings)} finding(s) to {output}")
-        return
-    for finding in findings:
-        location = f"{finding.file}:{finding.line}:{finding.column}"
-        print(f"{location}: {finding.level}: {finding.message} [{finding.check}]")
-    print(f"[cmakeless] {len(findings)} finding(s).")
+    if options.target is None:
+        raise ConfigurationError("'cmakeless perf' needs a target: cmakeless perf <target> -- args")
+    profiler = select_profiler(options.profiler)
+    prepared = project._prepare(build_dir=project.root / "build" / "perf")
+    # Optimized code is what matters, and symbols are what make it readable.
+    project._configure(prepared.driver, defines=(("CMAKE_BUILD_TYPE", _OPTIMIZED_BUILD),))
+    prepared.driver.build(replace(build_options(), config=_OPTIMIZED_BUILD))
+    binary = _built_binary(prepared.driver.targets_info(), options.target, prepared.build_dir)
+    exit_code, recording = record_profile(
+        profiler, binary, options.program_args, prepared.build_dir / "profiles" / options.target
+    )
+    print(f"[cmakeless] Recorded {recording} with {profiler.name}")
+    if options.open_result or not profiler.opens_browser:
+        view_profile(profiler, recording)
+    elif profiler.opens_browser:
+        print("[cmakeless] Add --open to view it as a flame graph.")
+    if exit_code != 0:
+        sys.exit(exit_code)
