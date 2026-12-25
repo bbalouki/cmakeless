@@ -27,6 +27,8 @@ examples/**/CMakePresets.json
 examples/**/cmake/*Config.cmake.in
 examples/**/cmake/toolchains/
 examples/**/compile_commands.json
+examples/**/fuzz/corpus/
+examples/**/fuzz/artifacts/
 IMPROVEMENTS.md
 SUGGESTIONS.md
 CLAUDE.md
