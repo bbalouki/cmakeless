@@ -85,6 +85,7 @@ from cmakeless.driver.toolbox import (
     current_platform,
     expose_bundled_tools,
     expose_sanitizer_runtime,
+    find_llvm_tool,
 )
 
 __all__ = [
@@ -125,6 +126,7 @@ __all__ = [
     "expose_bundled_tools",
     "expose_sanitizer_runtime",
     "extract_diagnostics",
+    "find_llvm_tool",
     "format_style_argument",
     "header_costs",
     "known_generator_names",
