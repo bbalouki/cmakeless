@@ -1,6 +1,6 @@
 # Cookbook
 
-Task-oriented recipes. Each one is a complete, minimal answer to "how do I ___ in CMakeless"; none
+Task-oriented recipes. Each one is a complete, minimal answer to "how do I \_\_\_ in CMakeless"; none
 require reading the rest of the documentation first. Recipes are grouped by concern, roughly in the
 order a growing project needs them. See [FEATURES](FEATURES.md) for the full catalog and
 [tutorial](tutorial.md) if you want the guided walkthrough instead.
@@ -134,7 +134,7 @@ app.depends(
 Get the name wrong and CMakeless says so immediately, before touching CMake, and lists every name
 it does know:
 
-```console
+```bash
 cmakeless: error: Unknown package 'not_a_real_package': the built-in registry only knows
 abseil, assimp, benchmark, boost, ... zlib. To use it anyway, tell depends() what CMake
 should see, for example depends("not_a_real_package/1.0.0", cmake_name=..., targets=[...], url=..., sha256=...).
@@ -201,7 +201,7 @@ upstream.
 For a build machine with no network access at all, let CMakeless populate the mirror map from
 locally downloaded copies instead of writing it by hand:
 
-```console
+```bash
 $ cmakeless lock                 # resolve and pin every dependency
 $ cmakeless vendor                # download and hash-verify each one into vendor/, record it in cmakeless.mirror.json
 $ cmakeless build --offline       # resolve from the vendored copies, no network at all
@@ -214,7 +214,7 @@ vcpkg backend checks its own `vcpkg_installed` output instead, and the Conan bac
 
 ### Keep dependency resolution reproducible across machines
 
-```console
+```bash
 $ cmakeless lock
 ```
 
@@ -225,7 +225,7 @@ machine happens to have installed or cached.
 
 ### Generate a bill of materials
 
-```console
+```bash
 $ cmakeless sbom --format cyclonedx      # or --format spdx
 ```
 
@@ -278,7 +278,7 @@ gui = project.option("MYLIB_BUILD_GUI", default=True, help="Build the Qt front-e
 app.define("HAS_GUI", when=When.option(gui))
 ```
 
-```console
+```bash
 $ cmakeless options
 [cmakeless] MYLIB_BUILD_GUI (bool, default=True): Build the Qt front-end
 ```
@@ -288,7 +288,7 @@ line of `cmakelessfile.py`, and overridable per preset (see below).
 
 ### Run a sanitized test suite
 
-```console
+```bash
 $ cmakeless test --sanitize=address
 ```
 
@@ -319,7 +319,7 @@ project.add_preset(
 )
 ```
 
-```console
+```bash
 $ cmakeless build --preset release
 ```
 
@@ -339,7 +339,7 @@ project.add_toolchain(Toolchain.arm_none_eabi(cpu="cortex-m4"))
 project.add_preset(Preset("firmware", toolchain="arm-none-eabi", optimize="release"))
 ```
 
-```console
+```bash
 $ cmakeless build --preset firmware
 ```
 
@@ -448,7 +448,7 @@ project.install(app)
 project.package(formats=["zip", "deb"])
 ```
 
-```console
+```bash
 $ cmakeless install --prefix dist
 $ cmakeless package
 ```
@@ -473,12 +473,12 @@ lint.
 
 ### Check what a new machine is missing
 
-```console
+```bash
 $ cmakeless doctor
 ```
 
-No `cmakelessfile.py` required. Reports CMake's version, the generator CMakeless would
-auto-select, `ccache`/`sccache`/`vcpkg`/`conan` on `PATH`, and network reachability, in one command.
+No `cmakelessfile.py` required. Lists every tool CMakeless can drive, what each one unlocks, and
+the command that installs it on this machine.
 Run it first when a teammate reports "it builds for me" but not for them.
 
 ---
@@ -492,7 +492,7 @@ bindings = project.add_python_module("mymath", sources=["src/bindings.cpp"])  # 
 bindings.link(engine)
 ```
 
-```console
+```bash
 $ cmakeless build
 $ python -c "import mymath; print(mymath.__doc__)"
 ```
@@ -530,7 +530,7 @@ if hasattr(cmake, "WIN32"):
 ```
 
 Remember: `hasattr(cmake, name)` mirrors CMake's `if(DEFINED name)`. `WIN32`/`APPLE`/`UNIX`/`ANDROID`
-are only ever *set*, never defined-and-false, so this is exactly the right check. Pass a registered
+are only ever _set_, never defined-and-false, so this is exactly the right check. Pass a registered
 toolchain (`project.cmake_globals(toolchain=Toolchain.android(...))`) to probe the platform a cross
 build targets instead of the host; results are cached per toolchain, so a second call with the same
 argument reuses the first probe.
@@ -707,23 +707,81 @@ project = Project("ledger", cpp_std=20, supply_chain="strict")
 project.allow_system("openssl")
 ```
 
-```console
+```bash
 $ cmakeless audit                 # what needs review
 $ cmakeless audit --approve fmt   # after checking the hash against the upstream release
 ```
 
 ### Produce release evidence
 
-```console
+```bash
 $ cmakeless evidence --preset release -o release-evidence/
 $ cmakeless verify
 ```
 
 ## Quality
 
+### Turn on every common check with one argument
+
+```python
+from cmakeless import Project, Quality
+
+project = Project("app", cpp_std=20, quality=Quality())
+```
+
+```bash
+$ cmakeless check
+$ cmakeless check --fix
+```
+
+### Adopt the checks gradually in an old codebase
+
+```python
+quality = Quality(
+    format=False,  # reformat later, in a commit of its own
+    tidy=Rules.cert(),  # a small set first
+    exclude=["legacy/", "*.pb.cc"],
+)
+```
+
+### Fail CI when a check could not run
+
+```bash
+$ pip install "cmakeless[tools]"
+$ cmakeless check --strict
+```
+
+### Check formatting before every commit
+
+```bash
+$ cmakeless hook
+```
+
+### Generate API documentation
+
+```python
+project.docs(inputs=["include"], settings={"HTML_COLORSTYLE": "DARK"})
+```
+
+```bash
+$ cmakeless docs --open
+```
+
+### Find out why the program is slow
+
+```bash
+$ cmakeless perf app --open -- --size 1000
+```
+
+### Let a coding assistant use CMakeless properly
+
+```bash
+$ cmakeless skill
+```
+
 ### Measure coverage, fuzz, and optimize with profiles
 
-```console
+```bash
 $ pip install gcovr && cmakeless coverage
 $ cmakeless fuzz fuzz_parse --time 120
 $ cmakeless pgo --train "build/pgo-generate/bench --quick"
@@ -737,13 +795,13 @@ from cmakeless import Rules
 project.lint(clang_tidy=Rules.cert() | Rules.core_guidelines(), cppcheck=True)
 ```
 
-```console
+```bash
 $ cmakeless lint --report sarif -o lint.sarif
 ```
 
 ### Find out why the build is slow
 
-```console
+```bash
 $ cmakeless profile
 ```
 
@@ -751,7 +809,7 @@ $ cmakeless profile
 
 ### Convert an existing CMake project
 
-```console
+```bash
 $ cmakeless import --check
 ```
 
@@ -767,7 +825,7 @@ ws.add("services/pricing")
 ws.build()
 ```
 
-```console
+```bash
 $ cmakeless build --affected-since origin/main
 ```
 
@@ -781,7 +839,7 @@ project.cache = Cache.sccache(backend="s3", bucket_env="SCCACHE_BUCKET")
 
 ### Feed an IDE or CI dashboard
 
-```console
+```bash
 $ cmakeless build --json        # one JSON object per progress event
 $ cmakeless test --junit report.xml
 ```
@@ -802,7 +860,7 @@ def test_the_generated_cmake_matches_the_snapshot(cmake_snapshot) -> None:
     cmake_snapshot()
 ```
 
-```console
+```bash
 $ pytest tests --update-cmake-snapshots   # record once, review, commit
 $ pytest tests                            # fails with a diff when the CMake changes
 ```
@@ -820,7 +878,7 @@ def generate(self):
     project.generate()
 ```
 
-```console
+```bash
 $ conan build . --build=missing
 ```
 
