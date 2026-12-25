@@ -1,6 +1,6 @@
 # CMakeless Features
 
-Everything CMakeless does for you, organized by one rule: **you write the intent, we write the boilerplate.** For each feature you see the Python you write and the CMake ritual you no longer perform. All examples use the same project as [INTRODUCTION](INTRODUCTION.md): a game called `mygame` with an `engine` library.
+Everything CMakeless does for you, organized by one rule: **you write the intent, we run the tools.** For each feature you see the Python you write and the CMake ritual you no longer perform. All examples use the same project as [INTRODUCTION](INTRODUCTION.md): a game called `mygame` with an `engine` library.
 
 The design principles behind this surface are in [ARCHITECTURE](ARCHITECTURE.md).
 
@@ -177,7 +177,7 @@ app.define("HAS_GUI", when=When.option(gui))
 
 `project.option(...)` declares a real CMake cache variable (`option()` for booleans, `set(... CACHE ...)` otherwise), discoverable without reading a single line of `cmakelessfile.py`:
 
-```console
+```bash
 $ cmakeless options
 [cmakeless] MYLIB_BUILD_GUI (bool, default=True): Build the Qt front-end
 ```
@@ -208,7 +208,7 @@ tests = project.add_test(
 tests.link(engine)
 ```
 
-```console
+```bash
 $ cmakeless test
 ```
 
@@ -271,7 +271,7 @@ project.add_toolchain(Toolchain.from_file("cmake/rpi4.toolchain.cmake"))
 project.add_toolchain(Toolchain("arm64-linux", compiler="aarch64-linux-gnu-g++"))
 ```
 
-```console
+```bash
 $ cmakeless build --preset release
 ```
 
@@ -389,7 +389,7 @@ print(cmake.CMAKE_CXX_COMPILER_ID)
 
 **We handle:** a throwaway CMake configure, run immediately when `cmake_globals()` is called, that dumps every variable CMake itself defined, name to value, and hands them back as attributes. Unlike `cmake_info()`, which reads a fixed set of fields after your real project has configured, `cmake_globals()` answers "any CMake variable," including the platform-detection ones (`WIN32`, `UNIX`, `APPLE`, `ANDROID`, `IOS`, `MSVC`, ...) that only exist as a side effect of a real `project()` call.
 
-The one rule worth internalizing: `hasattr(cmake, name)` mirrors CMake's `if(DEFINED name)`, never `if(name)`. `WIN32`/`APPLE`/`ANDROID` and friends are only ever *set*, by CMake itself, on the matching platform or toolchain; they are never defined-and-false anywhere else. That is exactly why `hasattr()` is the right question: it runs at description time, before a line of `CMakeLists.txt` is written, so its answer can steer `target.link(...)`, `target.define(...)`, or any other Python-level decision in the rest of your script.
+The one rule worth internalizing: `hasattr(cmake, name)` mirrors CMake's `if(DEFINED name)`, never `if(name)`. `WIN32`/`APPLE`/`ANDROID` and friends are only ever _set_, by CMake itself, on the matching platform or toolchain; they are never defined-and-false anywhere else. That is exactly why `hasattr()` is the right question: it runs at description time, before a line of `CMakeLists.txt` is written, so its answer can steer `target.link(...)`, `target.define(...)`, or any other Python-level decision in the rest of your script.
 
 Pass a registered toolchain to see the platform it targets, since a bare `Project` has no single "active toolchain" outside of what individual presets reference:
 
@@ -429,7 +429,7 @@ Registering a toolchain never requires its SDK to be installed; only building wi
 
 **You write:**
 
-```console
+```bash
 $ cmakeless lock                         # resolve and pin every dependency, as always
 $ cmakeless sbom --format cyclonedx      # or --format spdx
 $ cmakeless vendor                       # download every locked archive
@@ -452,18 +452,22 @@ strict_lib.lint(clang_tidy=["clang-tidy", "-checks=-*,modernize-*"])
 
 ### `cmakeless doctor`
 
-```console
+```bash
 $ cmakeless doctor
 [cmakeless] doctor
-  cmake      ok     3.29.2 (>= 3.25 required)
-  generator  ok     ninja
-  ccache     missing not found on PATH (speeds up rebuilds)
-  vcpkg      missing not found on PATH (only needed for project.package_manager = "vcpkg")
-  conan      missing not found on PATH (only needed for project.package_manager = "conan")
-  network    ok     reached https://github.com
+
+  build
+    cmake                ok      3.29.2 (>= 3.25 required)
+    compiler             ok      found at /usr/bin/c++
+    generator            ok      ninja
+
+  code quality
+    cppcheck             missing not found on PATH
+                                 unlocks: a second static analyzer in 'cmakeless lint' and 'cmakeless check'
+                                 install: sudo apt install cppcheck
 ```
 
-**We handle:** one command, no `cmakelessfile.py` required, that checks everything a new machine needs before it can build anything: CMake's presence and version, the generator CMakeless would auto-select, `ccache`/`sccache`/`vcpkg`/`conan` on `PATH`, and network reachability. A missing `cmake` or an unusable generator fails the command; every other check is informational.
+**We handle:** one command, no `cmakelessfile.py` required, that lists every tool CMakeless can drive, grouped by purpose: whether it is installed, what it unlocks, and the command that installs it on this platform. It also reports CMake's version, the compiler, the generator CMakeless would auto-select, and network reachability. Only a missing or outdated `cmake` fails the command. `--json` prints the same for scripts.
 
 ---
 
@@ -506,7 +510,7 @@ Modules also need a generator that scans for dependencies (Ninja, Ninja
 Multi-Config, or Visual Studio; not Makefiles or Xcode). `cmakeless doctor`
 reports whether the local machine qualifies:
 
-```console
+```bash
 $ cmakeless doctor
 [cmakeless] doctor
   cmake      ok     3.31.0 (>= 3.25 required)
@@ -565,13 +569,13 @@ engine.profile = Profile.low_latency()
 engine.cpu = Cpu.x86_64(level="v3")  # -march=x86-64-v3, /arch:AVX2
 ```
 
-| Profile | What it turns on |
-| --- | --- |
-| `hardened()` | `_FORTIFY_SOURCE=3` (optimized configs), `-fstack-protector-strong`, `-fstack-clash-protection` and full RELRO on Linux, `-fcf-protection` and `/CETCOMPAT` on x86, `/sdl /guard:cf`, PIE |
-| `reproducible()` | `-ffile-prefix-map` for source and build trees, `-Wdate-time`, `/Brepro` |
-| `low_latency()` | `-O3`/`/O2 /Ob3` in optimized configs, frame pointers kept, `-fno-plt` on Linux, IPO where supported |
-| `embedded(exceptions=False, rtti=False)` | section garbage collection per linker family, `-Os`, a linker map file |
-| `safety_critical()` | `reproducible()` plus warnings as errors and no UB-exploiting aliasing optimizations |
+| Profile                                  | What it turns on                                                                                                                                                                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hardened()`                             | `_FORTIFY_SOURCE=3` (optimized configs), `-fstack-protector-strong`, `-fstack-clash-protection` and full RELRO on Linux, `-fcf-protection` and `/CETCOMPAT` on x86, `/sdl /guard:cf`, PIE |
+| `reproducible()`                         | `-ffile-prefix-map` for source and build trees, `-Wdate-time`, `/Brepro`                                                                                                                  |
+| `low_latency()`                          | `-O3`/`/O2 /Ob3` in optimized configs, frame pointers kept, `-fno-plt` on Linux, IPO where supported                                                                                      |
+| `embedded(exceptions=False, rtti=False)` | section garbage collection per linker family, `-Os`, a linker map file                                                                                                                    |
+| `safety_critical()`                      | `reproducible()` plus warnings as errors and no UB-exploiting aliasing optimizations                                                                                                      |
 
 Every flag is plain data, visible in the generated file and in `cmakeless explain <target>`. Profiles are configuration hygiene, not certification.
 
@@ -618,7 +622,7 @@ tests.fixtures_required = ["database"]
 tests.serial = True  # a hardware-in-the-loop rig
 ```
 
-```console
+```bash
 $ cmakeless test --label unit --filter Physics --repeat 3 --junit report.xml
 ```
 
@@ -633,7 +637,7 @@ project = Project("ledger", cpp_std=20, supply_chain="strict")
 project.allow_system("openssl")
 ```
 
-```console
+```bash
 $ cmakeless audit                 # how every pin was obtained
 $ cmakeless audit --approve fmt   # record a human review of a first-use pin
 $ cmakeless lock --package fmt    # refresh one pin, keep the rest
@@ -647,7 +651,7 @@ $ cmakeless verify                # build twice, compare every output bit for bi
 
 ## 19. Quality Verbs
 
-```console
+```bash
 $ cmakeless coverage                       # HTML and Cobertura via gcovr
 $ cmakeless fuzz fuzz_parse --time 60      # project.add_fuzz_target(...), libFuzzer
 $ cmakeless pgo --train "build/pgo-generate/bench"
@@ -662,7 +666,7 @@ $ cmakeless matrix --presets debug,release,asan
 
 ## 20. A Way In, and a Way Around
 
-```console
+```bash
 $ cmakeless import --check          # existing CMakeLists.txt to cmakelessfile.py, proven equal
 $ cmakeless init --template embedded
 $ cmakeless explain cmakelessfile.py:14
@@ -719,10 +723,39 @@ class GreeterRecipe(ConanFile):
 
 ---
 
+## 23. One Toolchain: Checks, Docs, and Profiling
+
+**You write:**
+
+```python
+from cmakeless import Project, Quality, Rules
+
+project = Project(
+    "mygame",
+    cpp_std=23,
+    quality=Quality(tidy=Rules.core_guidelines(), threads=True, min_coverage=80),
+)
+```
+
+```bash
+$ cmakeless check            # everything the policy asks for, in one report
+$ cmakeless check --fix      # apply clang-tidy and clang-format fixes first
+$ cmakeless check --strict   # CI: a missing tool is a failure
+$ cmakeless format           # clang-format, with a built-in style
+$ cmakeless docs --open      # Doxygen, with no Doxyfile
+$ cmakeless perf mygame      # samply, perf, or callgrind on an optimized build
+$ cmakeless hook             # check before each commit
+$ cmakeless skill            # teach a coding assistant to use all of this
+```
+
+**We handle:** finding the project's own files and leaving out dependencies, vendored code, and build trees; a built-in clang-format style and clang-tidy rule set when the project has no config file, and its own file when it has one; one build tree per kind of run; running analyzers in parallel; leaving out sanitizers the compiler does not ship, and saying so; making undefined behavior fail a test rather than only print; the runtime libraries sanitizers and fuzzers need on Windows; and a single report where a check that did not run is never shown as passed. Guide: [The C++ toolchain](toolchain.md).
+
+---
+
 ## What CMakeless Will Not Do
 
 Boundaries, stated as promises (see also the non-goals in [ROADMAP](ROADMAP.md)):
 
-- **It will not become a build system.** Compilation, dependency graphs between object files, incremental rebuilds: CMake and Ninja own these, and they are better at it than anything we would write.
+- **It will not reimplement the tools it drives.** Compilation and incremental rebuilds belong to CMake and Ninja, formatting to clang-format, analysis to clang-tidy and cppcheck. They are better at it than anything we would write.
 - **It will not invent a DSL.** `cmakelessfile.py` is plain Python forever.
 - **It will not hold your project hostage.** The generated CMake is readable, committable, and standalone. Deleting CMakeless from your toolchain must always be a boring afternoon, not a migration project.
