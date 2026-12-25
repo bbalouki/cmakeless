@@ -7,27 +7,26 @@ anything else has been set up.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 from cmakeless._constants import CMAKE_MINIMUM_VERSION, CXX_MODULES_MINIMUM_VERSION
 from cmakeless.driver.generators import select_generator, supports_cxx_modules
+from cmakeless.driver.toolbox import COMPILER, TOOLBOX, ToolSpec, current_platform
 
 _NETWORK_PROBE_URL = "https://github.com"
 _NETWORK_TIMEOUT_SECONDS = 3.0
 _TOOL_TIMEOUT_SECONDS = 10.0
 
-# Tools whose absence is informational, not fatal, and why each one matters.
-_OPTIONAL_TOOLS: tuple[tuple[str, str], ...] = (
-    ("ccache", "speeds up rebuilds"),
-    ("sccache", "speeds up rebuilds"),
-    ("vcpkg", 'only needed for project.package_manager = "vcpkg"'),
-    ("conan", 'only needed for project.package_manager = "conan"'),
-)
+_BUILD_GROUP = "build"
+_NETWORK_GROUP = "dependencies"
+_VSWHERE = Path("Microsoft Visual Studio") / "Installer" / "vswhere.exe"
 
 _VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
@@ -43,23 +42,31 @@ class DoctorCheck:
         required: True when a failing check should fail the whole verb's
             exit code.
         detail: A one-line human-readable result.
+        group: The purpose the tool serves, used as a report heading.
+        unlocks: What works once the tool is installed.
+        install: The command that installs it on this machine.
     """
 
     name: str
     ok: bool
     required: bool
     detail: str
+    group: str = _BUILD_GROUP
+    unlocks: str = ""
+    install: str = ""
 
 
 def run_diagnostics() -> tuple[DoctorCheck, ...]:
     """Probe the current machine for everything a cmakeless build needs.
 
     Returns:
-        One DoctorCheck per probe: cmake, the auto-selected generator, the
-        optional compiler caches and package managers, and network access.
+        One DoctorCheck per probe: cmake, a compiler, the auto-selected
+        generator, module support, every optional tool, and network access.
     """
-    checks = [_check_cmake(), _check_generator(), _check_cxx_modules()]
-    checks.extend(_check_optional_tool(tool, note) for tool, note in _OPTIONAL_TOOLS)
+    checks = [_check_cmake(), _check_compiler(), _check_generator(), _check_cxx_modules()]
+    checks.extend(
+        _check_optional_tool(spec) for spec in TOOLBOX.values() if spec.install_supported()
+    )
     checks.append(_check_network())
     return tuple(checks)
 
@@ -108,6 +115,8 @@ def _check_cmake() -> DoctorCheck:
             ok=False,
             required=True,
             detail="not found on PATH; install CMake from https://cmake.org/download/",
+            unlocks="every verb that configures, builds, or tests",
+            install="pip install cmake",
         )
     version = _tool_version(path)
     if version is None:
@@ -137,21 +146,77 @@ def _check_generator() -> DoctorCheck:
     return DoctorCheck(name="generator", ok=True, required=True, detail=generator.name)
 
 
-def _check_optional_tool(tool: str, note: str) -> DoctorCheck:
+def _check_compiler() -> DoctorCheck:
+    """Check for a C++ compiler, on PATH or inside a Visual Studio install.
+
+    Returns:
+        The DoctorCheck for the compiler; optional, since a project that only
+        cross-compiles brings its own.
+    """
+    found = COMPILER.find() or _visual_studio()
+    if found is not None:
+        return DoctorCheck(name="compiler", ok=True, required=False, detail=f"found at {found}")
+    return _missing(COMPILER)
+
+
+def _visual_studio() -> str | None:
+    """Ask Visual Studio's own locator for an install that has the C++ tools.
+
+    Returns:
+        The install path, or None off Windows or when there is none.
+    """
+    base = os.environ.get("ProgramFiles(x86)")  # noqa: SIM112
+    if current_platform() != "windows" or base is None or not (Path(base) / _VSWHERE).is_file():
+        return None
+    command = [str(Path(base) / _VSWHERE), "-latest", "-products", "*"]
+    command += ["-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"]
+    command += ["-property", "installationPath"]
+    completed = subprocess.run(
+        command, capture_output=True, text=True, timeout=_TOOL_TIMEOUT_SECONDS, check=False
+    )
+    return completed.stdout.strip() or None
+
+
+def _check_optional_tool(spec: ToolSpec) -> DoctorCheck:
     """Check whether an optional tool is on PATH.
 
     Args:
-        tool: The executable name to look for.
-        note: Why the tool matters, shown when it is missing.
+        spec: The tool to look for.
 
     Returns:
         The DoctorCheck for this tool; never required.
     """
-    path = shutil.which(tool)
+    path = spec.find()
     if path is None:
-        detail = f"not found on PATH ({note})"
-        return DoctorCheck(name=tool, ok=False, required=False, detail=detail)
-    return DoctorCheck(name=tool, ok=True, required=False, detail=f"found at {path}")
+        return _missing(spec)
+    return DoctorCheck(
+        name=spec.name,
+        ok=True,
+        required=False,
+        detail=f"found at {path}",
+        group=spec.group,
+        unlocks=spec.unlocks,
+    )
+
+
+def _missing(spec: ToolSpec) -> DoctorCheck:
+    """Report a tool that is not installed, and how to change that.
+
+    Args:
+        spec: The missing tool.
+
+    Returns:
+        The failing, optional DoctorCheck.
+    """
+    return DoctorCheck(
+        name=spec.name,
+        ok=False,
+        required=False,
+        detail="not found on PATH",
+        group=spec.group,
+        unlocks=spec.unlocks,
+        install=spec.install_hint(),
+    )
 
 
 def _check_network() -> DoctorCheck:
@@ -170,9 +235,11 @@ def _check_network() -> DoctorCheck:
             pass
     except (urllib.error.URLError, OSError) as error:
         detail = f"could not reach {_NETWORK_PROBE_URL} ({error})"
-        return DoctorCheck(name="network", ok=False, required=False, detail=detail)
+        return DoctorCheck(
+            name="network", ok=False, required=False, detail=detail, group=_NETWORK_GROUP
+        )
     detail = f"reached {_NETWORK_PROBE_URL}"
-    return DoctorCheck(name="network", ok=True, required=False, detail=detail)
+    return DoctorCheck(name="network", ok=True, required=False, detail=detail, group=_NETWORK_GROUP)
 
 
 def _tool_version(path: str) -> str | None:
