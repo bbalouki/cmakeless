@@ -26,6 +26,7 @@ Versioning follows Semantic Versioning 2.0.0 throughout: breaking API changes bu
 | 11    | v1.1    | Scale                                                                             |
 | 12    | v1.1    | Ecosystem formats                                                                 |
 | 13    | v1.2    | Testable descriptions and Conan recipes                                           |
+| 14    | v1.3    | One toolchain: checks, docs, profiling, doctor, and an agent skill                |
 
 Scope is the fixed variable, order is the promise.
 
@@ -285,6 +286,23 @@ want `conanfile.py` to be their only project file (issue #45).
 
 **Exit criterion:** a Conan recipe with `requires = "fmt/11.2.0"` builds through `conan build .` with cmakeless writing its `CMakeLists.txt` and no lockfile (example 19), and a project's own pytest suite checks its targets and a recorded CMake snapshot without CMake or a compiler (example 20).
 
+## Phase 14: One toolchain, v1.3.0
+
+Until now CMakeless mostly answered "how do I stop writing CMake?". This phase
+answers the larger question behind it: "why does every C++ team assemble its
+own toolchain?". The tools that make C++ safe already exist; what was missing
+was one place that sets them up and runs them.
+
+- `Quality`, one switch per check, and `cmakeless check`, one gate for a desk, a git hook, and CI. A check that cannot run is reported as skipped, and `--strict` fails on it.
+- `cmakeless format`, `cmakeless docs`, and `cmakeless perf` with no `.clang-format`, `Doxyfile`, or profiler command line to write. `cmakeless lint` gains cppcheck, `--fix`, and parallel runs.
+- `cmakeless doctor` lists every tool, what it unlocks, and how to install it on this machine. The `cmakeless[tools]` extra installs the ones that ship as Python packages.
+- `cmakeless hook` installs a pre-commit check, and `cmakeless skill` teaches coding assistants to use CMakeless.
+- Sanitizers and fuzzing made to work in practice: undefined behavior now fails a test instead of only printing, fuzzing instruments the libraries under test, and Clang's sanitizers start on Windows.
+
+**Exit criterion:** every `cmakeless init` template passes `cmakeless check --strict` in CI with GCC and Clang, with nothing skipped, and a project with no config files catches a use-after-move, a heap overflow, and a signed overflow (example 21).
+
+**Deferred, honestly:** a benchmark verb with baselines (`cmakeless bench`), a file watcher that rechecks on save, and reading IWYU's advice into the gate.
+
 ## Beyond 1.0 (unscheduled, honestly)
 
 Ideas we are deliberately _not_ promising dates for: a public emitter API for alternative outputs, remote build execution, and the deferred items above. The importer and workspaces, once listed here, shipped in 1.1.0.
@@ -293,8 +311,8 @@ Ideas we are deliberately _not_ promising dates for: a public emitter API for al
 
 Repeated here because roadmaps grow by accretion and this one must not:
 
-- **Not a build system.** No compilation scheduling, no dependency scanning of source files. CMake + Ninja own that.
-- **Not a CMake replacement.** If CMake ships a feature, our job is to expose it elegantly, not to reimplement it.
+- **Not a reimplementation of the tools we drive.** No compilation scheduling, no formatter, no analyzer of our own. CMake, Ninja, LLVM, cppcheck, and Doxygen own those; our job is to set them up and run them well.
+- **Not a silent installer.** `cmakeless doctor` names the command that installs a tool. Running it is the user's decision.
 - **Not a new language.** `cmakelessfile.py` is plain Python. Any proposal that adds CMakeless-only semantics to Python syntax is rejected on arrival.
 - **Not a package repository.** We adapt to vcpkg/Conan/upstream sources; we never host packages.
 
