@@ -297,6 +297,19 @@ def write_test_program(directory: Path, body: str, extra: str = "") -> None:
 
 @requires_cmake
 @requires_ninja
+@requires_cmake
+@requires_ninja
+def test_pgo_trains_with_a_path_relative_to_the_project(
+    project: Callable[[str], Path], capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The documented command works everywhere, and a wrong one is explained."""
+    project("None")
+    assert main(["pgo", "--train", "build/pgo-generate/demo"]) == 0
+    assert "Profile-optimized build is in" in capfd.readouterr().out
+    assert main(["pgo", "--train", "build/pgo-generate/typo"]) != 0
+    assert "cannot find the program" in capfd.readouterr().err
+
+
 @pytest.mark.parametrize(("exit_code", "status"), [(0, "ok"), (1, "FAIL")])
 def test_memcheck_runs_every_test_through_valgrind(
     exit_code: int, status: str, project: Callable[[str], Path], fake_tool: FakeTool
