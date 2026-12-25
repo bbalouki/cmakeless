@@ -1,4 +1,4 @@
-"""clang-tidy output to findings, and findings to SARIF 2.1.0 for code scanning."""
+"""Checker output to findings, and findings to SARIF 2.1.0 for code scanning."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+
+_CLANG_TIDY = "clang-tidy"
 
 _DIAGNOSTIC = re.compile(
     r"""
@@ -31,6 +33,7 @@ class Finding:
         level: "warning" or "error".
         message: The diagnostic text.
         check: The check that produced it, for example "bugprone-use-after-move".
+        tool: The program that reported it.
     """
 
     file: str
@@ -39,6 +42,7 @@ class Finding:
     level: str
     message: str
     check: str
+    tool: str = _CLANG_TIDY
 
 
 def parse_clang_tidy(output: str) -> list[Finding]:
@@ -66,7 +70,7 @@ def parse_clang_tidy(output: str) -> list[Finding]:
 
 
 def to_sarif(findings: list[Finding], *, root: Path, tool_version: str) -> dict[str, Any]:
-    """Render findings as one SARIF run that GitHub code scanning ingests.
+    """Render findings as SARIF, one run per tool, that GitHub code scanning ingests.
 
     Args:
         findings: The findings to report.
@@ -74,24 +78,38 @@ def to_sarif(findings: list[Finding], *, root: Path, tool_version: str) -> dict[
         tool_version: The cmakeless version, recorded as the driver version.
 
     Returns:
-        The SARIF document.
+        The SARIF document; a clean report still holds one empty run, which is
+        what clears earlier alerts.
+    """
+    tools = sorted({finding.tool for finding in findings}) or [_CLANG_TIDY]
+    runs = [
+        _run([f for f in findings if f.tool == tool], tool, root=root, tool_version=tool_version)
+        for tool in tools
+    ]
+    return {"$schema": _SARIF_SCHEMA, "version": "2.1.0", "runs": runs}
+
+
+def _run(findings: list[Finding], tool: str, *, root: Path, tool_version: str) -> dict[str, Any]:
+    """Render one tool's findings as a SARIF run.
+
+    Args:
+        findings: That tool's findings.
+        tool: The tool name.
+        root: The project root.
+        tool_version: The cmakeless version.
+
+    Returns:
+        The run object.
     """
     rules = sorted({finding.check for finding in findings})
+    driver = {
+        "name": f"{tool} (via cmakeless)",
+        "version": tool_version,
+        "rules": [{"id": rule} for rule in rules],
+    }
     return {
-        "$schema": _SARIF_SCHEMA,
-        "version": "2.1.0",
-        "runs": [
-            {
-                "tool": {
-                    "driver": {
-                        "name": "clang-tidy (via cmakeless)",
-                        "version": tool_version,
-                        "rules": [{"id": rule} for rule in rules],
-                    }
-                },
-                "results": [_result(finding, root) for finding in findings],
-            }
-        ],
+        "tool": {"driver": driver},
+        "results": [_result(finding, root) for finding in findings],
     }
 
 
