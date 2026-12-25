@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "cmakeless"
 dynamic = ["version"]
-description = "Write C++ builds in Python, get clean CMakeLists.txt: A modern, type-safe alternative to hand-written CMake."
+description = "One toolchain for C++: build, test, format, lint, sanitize, fuzz, profile, document, and ship from a single Python file, on top of CMake."
 readme = "README.md"
 authors = [
     { name = "Bertin Balouki SIMYELI", email = "bbsimyeli@gmail.com" },
@@ -50,6 +50,14 @@ keywords = [
     "cpp20",
     "cpp23",
     "developer-tools",
+    "clang-tidy",
+    "clang-format",
+    "cppcheck",
+    "sanitizers",
+    "static-analysis",
+    "fuzzing",
+    "doxygen",
+    "toolchain",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -83,6 +91,15 @@ cmakeless = "cmakeless.cli:main"
 cmakeless = "cmakeless_pytest"
 
 [project.optional-dependencies]
+# The checkers and build tools that ship as Python wheels, so one install gives
+# a working toolchain; 'cmakeless doctor' lists the rest.
+tools = [
+    "clang-format>=18",
+    "clang-tidy>=18",
+    "codespell>=2.3",
+    "gcovr>=7",
+    "ninja>=1.11",
+]
 dev = [
     "pytest>=8",
     "pytest-cov",
