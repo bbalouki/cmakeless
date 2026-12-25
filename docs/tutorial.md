@@ -33,7 +33,7 @@ command designed to answer exactly that question.
 
 ## Step 1: Install and scaffold
 
-```console
+```bash
 $ pip install cmakeless
 $ mkdir tutorial && cd tutorial
 $ cmakeless init
@@ -58,7 +58,7 @@ project.build()
 
 ## Step 2: Build it, and read what it generated
 
-```console
+```bash
 $ cmakeless build
 [cmakeless] Running configure: "cmake" -S . -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ...
 -- The CXX compiler identification is ...
@@ -102,12 +102,13 @@ target-centric (`target_compile_features`, not a directory-level `set(CMAKE_CXX_
 self-describing (the header comment names the version and the source file), and short enough to
 read in five seconds. Run your binary:
 
-```console
+```bash
 $ ./build/tutorial
 Hello from cmakeless!
 ```
 
 !!! tip "Should I commit the generated CMakeLists.txt?"
+
     `cmakeless init`'s `.gitignore` says no by default, treating it like any other build artifact:
     `cmakelessfile.py` is the source of truth, and regenerating is free. Committing the generated
     file too is also a legitimate choice, since it is deterministic and diffable; some teams like
@@ -118,7 +119,7 @@ Hello from cmakeless!
 
 Real projects split code into a library and an entry point. Add one:
 
-```console
+```bash
 $ mkdir -p src/engine include
 ```
 
@@ -172,7 +173,7 @@ auto main() -> int {
 }
 ```
 
-```console
+```bash
 $ cmakeless build
 [1/4] Building CXX object CMakeFiles/engine.dir/src/engine/engine.cpp.obj
 [2/4] Linking CXX static library engine.lib
@@ -219,7 +220,7 @@ Depend on a real third-party library in one line:
 app.depends("fmt/10.2.1")
 ```
 
-```console
+```bash
 $ cmakeless build
 -- Version: 10.2.1
 [1/5] Building CXX object CMakeFiles/tutorial.dir/src/main.cpp.obj
@@ -256,6 +257,7 @@ machine running `cmakeless build` against the same lockfile fetches the identica
 against the identical hash, regardless of what else is installed on that machine.
 
 !!! note "Nothing else changes"
+
     `app.depends(...)` is the entire diff. No `FetchContent_Declare`, no remembering that the
     CMake target is `fmt::fmt` and not `fmt`, no `find_package`-or-fetch fallback to hand-write.
 
@@ -276,7 +278,7 @@ TEST(Engine, GreetingIsNotEmpty) {
 }
 ```
 
-```console
+```bash
 $ cmakeless test
 [cmakeless] Running test: "ctest" --test-dir build --output-on-failure
 Test project .../tutorial/build
@@ -293,11 +295,11 @@ gets you a plain executable whose exit code is the verdict, for hand-rolled test
 
 Want to know your code is clean under a sanitizer too? No changes to `cmakelessfile.py` required:
 
-```console
+```bash
 $ cmakeless test --sanitize=address
 ```
 
-This configures and builds a *separate* build tree with the sanitizer applied to compile and link,
+This configures and builds a _separate_ build tree with the sanitizer applied to compile and link,
 so your normal `build/` tree is untouched. See
 [Run a sanitized test suite](cookbook.md#run-a-sanitized-test-suite) for combining sanitizers or
 wiring one into a preset permanently.
@@ -314,7 +316,7 @@ from cmakeless import Preset
 project.add_preset(Preset("release", optimize="release", lto=True))
 ```
 
-```console
+```bash
 $ cmakeless build --preset release
 -- Build type: Release
 [cmakeless] Running build: "cmake" --build build/release
@@ -340,7 +342,7 @@ project.install(app)
 project.package(formats=["zip"])
 ```
 
-```console
+```bash
 $ cmakeless install --preset release --prefix dist
 -- Installing: .../dist/include/engine.hpp
 -- Installing: .../dist/bin/tutorial.exe
@@ -371,10 +373,10 @@ for target in project.targets_info():
     print(target.name, target.type)
 ```
 
-And a fourth command answers "what is missing on *this* machine", with no `cmakelessfile.py`
+And a fourth command answers "what is missing on _this_ machine", with no `cmakelessfile.py`
 required at all:
 
-```console
+```bash
 $ cmakeless doctor
 [cmakeless] doctor
   cmake      ok     4.4.0 (>= 3.25 required)
@@ -395,7 +397,7 @@ Goal 2 in [ARCHITECTURE](ARCHITECTURE.md#design-goals) is "fail early, fail in P
 what that looks like in practice. Break the glob in step 3 on purpose (rename `src/engine/` without
 updating `sources=`) and rebuild:
 
-```console
+```bash
 $ cmakeless build
 cmakeless: error: Source pattern 'src/engine/*.cpp' for target 'engine' matched no files
 under .../tutorial. Check the pattern in cmakelessfile.py for a typo, or create the files.
@@ -421,7 +423,7 @@ generate and drive real CMake.
 
 Three commands worth knowing on day two:
 
-```console
+```bash
 $ cmakeless explain tutorial      # where a target was declared and the CMake it produced
 $ cmakeless test --label unit     # run a subset; add --junit report.xml for CI
 $ cmakeless init --list           # templates for libraries, games, embedded, and more
