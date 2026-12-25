@@ -4,7 +4,7 @@ You do not have to rewrite a working `CMakeLists.txt` in one sitting to start us
 
 ## The fast path: let CMakeless convert it
 
-```console
+```bash
 $ cmakeless import --check
 [cmakeless] wrote ./cmakelessfile.py (14 targets, 6 TODO(import))
 [cmakeless] check: 0 difference(s)
@@ -46,31 +46,31 @@ Each loop through the diagram is deliberately small and independently verifiable
 
 ## Idiom mapping
 
-| Raw CMake | CMakeless |
-| --- | --- |
-| `add_executable(app src/main.cpp)` | `project.add_executable("app", sources=["src/main.cpp"])` |
-| `add_library(engine STATIC ...)` | `project.add_library("engine", sources=[...], kind="static")` |
-| `target_link_libraries(app PRIVATE engine)` | `app.link(engine)` (private by default) |
-| `target_link_libraries(engine PUBLIC math)` | `engine.link(math, public=True)` |
-| `target_include_directories(engine PUBLIC include/)` | `public_headers="include/"` on `add_library(...)` |
-| `target_include_directories(engine PRIVATE src/internal)` | `engine.include_dirs("src/internal")` |
-| `target_compile_definitions(app PRIVATE FOO=1)` | `app.define("FOO", 1)` |
-| `option(MYLIB_BUILD_GUI "..." ON)` | `project.option("MYLIB_BUILD_GUI", default=True, help="...")` |
-| `find_package(fmt REQUIRED)` | `app.depends("fmt/10.2.1")` (also handles the FetchContent fallback) |
-| `add_subdirectory(tools/packer)` | `project.add_subproject("tools/packer")` (its own `cmakelessfile.py`) |
-| `enable_testing()` + `add_test(...)` | `project.add_test("engine_tests", sources=[...])` |
-| `install(TARGETS app ...)` | `project.install(app)` |
-| `include(CheckCXXCompilerFlag)` | `project.include_module("CheckCXXCompilerFlag")` |
-| A hand-written toolchain file | `Toolchain.from_file("cmake/rpi4.toolchain.cmake")`, or the curated gallery (`Toolchain.arm_none_eabi()`, `.ios()`, ...) |
-| `find_package(Threads)` + `Threads::Threads` | `app.link(System.threads())` |
-| `target_link_libraries(app PRIVATE ws2_32)` | `app.link(System.library("ws2_32"))` |
-| `set_target_properties(lib PROPERTIES VERSION 2.3.1 SOVERSION 2)` | `add_library(..., version="2.3.1", soversion="2")` |
-| `set(CMAKE_CXX_VISIBILITY_PRESET hidden)` | `lib.visibility = "hidden"` |
-| `add_custom_command(TARGET fw POST_BUILD ...)` | `fw.post_build("objcopy", ..., fw.file, ...)` |
-| `install(TARGETS app RUNTIME_DEPENDENCY_SET ...)` | `project.install(app, runtime_dependencies=True)` |
-| `set_tests_properties(t PROPERTIES TIMEOUT 30 LABELS unit)` | `add_test(..., timeout=30, labels=["unit"])` |
-| `if(BUILD_GUI) add_subdirectory(gui) endif()` | `project.add_subproject("gui", when=When.option(gui))` |
-| Anything else, verbatim | `target.raw_cmake("...")` / `project.raw_cmake_file("...")` |
+| Raw CMake                                                         | CMakeless                                                                                                                |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `add_executable(app src/main.cpp)`                                | `project.add_executable("app", sources=["src/main.cpp"])`                                                                |
+| `add_library(engine STATIC ...)`                                  | `project.add_library("engine", sources=[...], kind="static")`                                                            |
+| `target_link_libraries(app PRIVATE engine)`                       | `app.link(engine)` (private by default)                                                                                  |
+| `target_link_libraries(engine PUBLIC math)`                       | `engine.link(math, public=True)`                                                                                         |
+| `target_include_directories(engine PUBLIC include/)`              | `public_headers="include/"` on `add_library(...)`                                                                        |
+| `target_include_directories(engine PRIVATE src/internal)`         | `engine.include_dirs("src/internal")`                                                                                    |
+| `target_compile_definitions(app PRIVATE FOO=1)`                   | `app.define("FOO", 1)`                                                                                                   |
+| `option(MYLIB_BUILD_GUI "..." ON)`                                | `project.option("MYLIB_BUILD_GUI", default=True, help="...")`                                                            |
+| `find_package(fmt REQUIRED)`                                      | `app.depends("fmt/10.2.1")` (also handles the FetchContent fallback)                                                     |
+| `add_subdirectory(tools/packer)`                                  | `project.add_subproject("tools/packer")` (its own `cmakelessfile.py`)                                                    |
+| `enable_testing()` + `add_test(...)`                              | `project.add_test("engine_tests", sources=[...])`                                                                        |
+| `install(TARGETS app ...)`                                        | `project.install(app)`                                                                                                   |
+| `include(CheckCXXCompilerFlag)`                                   | `project.include_module("CheckCXXCompilerFlag")`                                                                         |
+| A hand-written toolchain file                                     | `Toolchain.from_file("cmake/rpi4.toolchain.cmake")`, or the curated gallery (`Toolchain.arm_none_eabi()`, `.ios()`, ...) |
+| `find_package(Threads)` + `Threads::Threads`                      | `app.link(System.threads())`                                                                                             |
+| `target_link_libraries(app PRIVATE ws2_32)`                       | `app.link(System.library("ws2_32"))`                                                                                     |
+| `set_target_properties(lib PROPERTIES VERSION 2.3.1 SOVERSION 2)` | `add_library(..., version="2.3.1", soversion="2")`                                                                       |
+| `set(CMAKE_CXX_VISIBILITY_PRESET hidden)`                         | `lib.visibility = "hidden"`                                                                                              |
+| `add_custom_command(TARGET fw POST_BUILD ...)`                    | `fw.post_build("objcopy", ..., fw.file, ...)`                                                                            |
+| `install(TARGETS app RUNTIME_DEPENDENCY_SET ...)`                 | `project.install(app, runtime_dependencies=True)`                                                                        |
+| `set_tests_properties(t PROPERTIES TIMEOUT 30 LABELS unit)`       | `add_test(..., timeout=30, labels=["unit"])`                                                                             |
+| `if(BUILD_GUI) add_subdirectory(gui) endif()`                     | `project.add_subproject("gui", when=When.option(gui))`                                                                   |
+| Anything else, verbatim                                           | `target.raw_cmake("...")` / `project.raw_cmake_file("...")`                                                              |
 
 ## A worked example
 
