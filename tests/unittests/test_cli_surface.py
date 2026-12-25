@@ -44,6 +44,12 @@ WORKFLOW_VERBS = (
     "verify",
     "import",
     "search",
+    "check",
+    "format",
+    "docs",
+    "perf",
+    "hook",
+    "skill",
 )
 ALL_VERBS = (*SCRIPT_VERBS, *WORKFLOW_VERBS, "init", "doctor")
 
