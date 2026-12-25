@@ -8,14 +8,14 @@ locks or copies.
 
 ## Running
 
-```console
+```bash
 $ python benchmarks/bench_resolution.py     # parallel vs serial resolution
 $ python benchmarks/bench_presets.py        # parallel vs serial configure
 ```
 
 Run each under both a standard interpreter and a free-threaded one to compare:
 
-```console
+```bash
 $ python3.13  benchmarks/bench_resolution.py
 $ python3.14t benchmarks/bench_resolution.py   # free-threaded build
 ```
