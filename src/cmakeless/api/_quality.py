@@ -238,7 +238,8 @@ def run_pgo(project: Project) -> None:
     with _instrumented("pgo-generate"):
         generated = _configure_and_build(project, defines)
     environment = {**os.environ, "LLVM_PROFILE_FILE": str(profiles / "%m-%p.profraw")}
-    subprocess.run(shlex.split(options.train), check=True, cwd=project.root, env=environment)
+    command = _training_command(project.root, options.train)
+    subprocess.run(command, check=True, cwd=project.root, env=environment)
     _merge_clang_profiles(profiles, _cxx_compiler_path(generated.driver.cmake_info()))
     with _instrumented("pgo-use"):
         optimized = _configure_and_build(project, defines)
@@ -259,6 +260,32 @@ def _configure_and_build(project: Project, defines: tuple[tuple[str, str], ...])
     prepared.driver.configure(defines=defines)
     prepared.driver.build(build_options())
     return prepared
+
+
+def _training_command(root: Path, train: str) -> list[str]:
+    """Split the training command and resolve its program.
+
+    Windows starts neither a relative path with forward slashes nor a name
+    without its suffix, so the program is looked up instead of passed through.
+
+    Args:
+        root: The project root, which relative paths start from.
+        train: The command line as the user wrote it.
+
+    Returns:
+        The command, starting with the program's path.
+
+    Raises:
+        ConfigurationError: When there is no such program.
+    """
+    program, *arguments = shlex.split(train) or [""]
+    found = shutil.which(str(root / program)) or shutil.which(program)
+    if found is None:
+        raise ConfigurationError(
+            f"'cmakeless pgo --train' cannot find the program {program!r}. "
+            f"Give its path from the project root, for example build/pgo-generate/app."
+        )
+    return [found, *arguments]
 
 
 def _merge_clang_profiles(profiles: Path, compiler: str) -> None:
