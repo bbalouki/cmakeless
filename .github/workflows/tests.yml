@@ -163,3 +163,98 @@ jobs:
           CXX: ${{ env.CLANG_CL || matrix.cxx }}
           CMAKELESS_NETWORK_TESTS: "1"
           CXXFLAGS: ${{ runner.os == 'Windows' && '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' || '' }}
+
+  # The checkers themselves, with nothing skipped: --strict fails when a tool
+  # is missing, so this proves every check runs and every scaffold passes it.
+  checks:
+    name: cmakeless check / ${{ matrix.cxx }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cc: gcc
+            cxx: g++
+          - cc: clang
+            cxx: clang++
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the tools that are not Python packages
+        run: sudo apt-get update && sudo apt-get install -y cppcheck valgrind doxygen graphviz
+
+      - name: Install package with every bundled checker
+        run: uv pip install -e ".[dev,tools]"
+
+      - name: Say what is installed
+        run: uv run --no-sync cmakeless doctor
+
+      - name: Scaffold and check every template
+        run: |
+          for template in app library game embedded python-ext low-latency; do
+            mkdir -p "$RUNNER_TEMP/$template"
+            (cd "$RUNNER_TEMP/$template" && cmakeless init -t "$template" --name demo \
+              && cmakeless check --strict)
+          done
+
+      # The example fuzzes, which only Clang can do.
+      - name: Check the safe-by-default example
+        if: matrix.cc == 'clang'
+        run: cmakeless check --strict
+        working-directory: examples/21_safe_by_default
+
+      - name: Measure coverage with the real gcovr
+        run: cmakeless coverage
+        working-directory: ${{ runner.temp }}/library
+
+      # Pinned and checksummed: this binary runs with access to the checkout.
+      - name: Install the sampling profilers
+        run: |
+          sudo apt-get install -y linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl kernel.perf_event_paranoid=1
+          archive=samply-x86_64-unknown-linux-gnu.tar.xz
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/mstange/samply/releases/download/samply-v0.13.1/$archive"
+          echo "61875daad67888798690dea3cb2748279df6ac299c5c6a857d67eed7642473d9  $archive" \
+            | sha256sum --check
+          tar -xJf "$archive" --strip-components=1 --wildcards '*/samply'
+          sudo install samply /usr/local/bin/samply
+
+      # A sampling profiler needs a program that runs long enough to be sampled.
+      - name: Profile a program with every profiler
+        run: |
+          mkdir -p "$RUNNER_TEMP/busy/src" && cd "$RUNNER_TEMP/busy"
+          cat > cmakelessfile.py <<'PY'
+          from cmakeless import Project
+
+          project = Project("busy", cpp_std=20)
+          project.add_executable("busy", sources=["src/main.cpp"])
+          project.build()
+          PY
+          cat > src/main.cpp <<'CPP'
+          #include <cstdint>
+
+          auto main() -> int {
+              volatile std::uint64_t total {0};
+              for (std::uint64_t step {0}; step < 50'000'000; ++step) {
+                  total = total + step;
+              }
+              return total == 0 ? 1 : 0;
+          }
+          CPP
+          for tool in callgrind perf samply; do
+            cmakeless perf busy --tool "$tool"
+          done
+          find build/perf/profiles -type f -size +0 | tee recordings.txt
+          test "$(wc -l < recordings.txt)" -ge 3
+
+      - name: Test the policy against the real tools
+        run: uv run --no-sync pytest tests/unittests/api/test_quality.py tests/unittests/driver
