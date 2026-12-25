@@ -1,4 +1,4 @@
-"""CMakeless: write your C++ builds in Python. Keep CMake. Lose the pain.
+"""CMakeless: one toolchain for C++, described in Python and built by CMake.
 
 This module is the ONLY public import surface. Everything under
 cmakeless.model, cmakeless.emitter, cmakeless.driver, and cmakeless.deps is
@@ -29,6 +29,7 @@ from cmakeless.api.options import Option
 from cmakeless.api.presets import Preset
 from cmakeless.api.profiles import Profile
 from cmakeless.api.project import Project
+from cmakeless.api.quality import Quality
 from cmakeless.api.rules import Rules
 from cmakeless.api.signing import Signing
 from cmakeless.api.system import Imported, System, SystemLibrary
@@ -94,6 +95,7 @@ __all__ = [
     "Project",
     "ProjectView",
     "PythonModule",
+    "Quality",
     "RegistryEntry",
     "Rules",
     "Signing",

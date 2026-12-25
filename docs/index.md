@@ -1,6 +1,8 @@
 # CMakeless Documentation
 
-Write your C++ builds in Python. Keep CMake. Lose the pain.
+One toolchain for C++: build, test, format, lint, sanitize, fuzz, profile, document, and
+ship from a single Python file. CMake does the building; CMakeless runs the tools and tells
+you what you missed.
 
 The documentation lives in the pages below: the narrative docs (introduction, features,
 architecture, roadmap), a tutorial and cookbook for hands-on tasks, a migration guide for
@@ -15,6 +17,8 @@ the docstrings on `cmakeless` and everything it re-exports.
 - [Architecture](ARCHITECTURE.md): The four layers (API, model, emitter,
   driver) and the design patterns behind them.
 - [Roadmap](ROADMAP.md): Where the project is going, phase by phase.
+- [The C++ toolchain](toolchain.md): Every check and verb, what to install, and which
+  platforms support what.
 - [Tutorial](tutorial.md): A ten-minute, linear walkthrough for a first project.
 - [Stability](stability.md): What the version number promises, and how CI enforces it.
 - [Cookbook](cookbook.md): Task-oriented recipes ("add an include dir",
@@ -35,15 +39,17 @@ the docstrings on `cmakeless` and everything it re-exports.
 
 ## Quick start
 
-```console
-$ pip install cmakeless
+```bash
+$ pip install "cmakeless[tools]"
+$ cmakeless doctor                    # what is missing, and what it unlocks
 $ cmakeless init
 $ cmakeless build
+$ cmakeless check                     # format, lint, and tests under sanitizers
 ```
 
 Once your project grows, the other verbs are already there:
 
-```console
+```bash
 $ cmakeless test                      # CTest with per-case discovery
 $ cmakeless build --preset release    # from your CMakePresets.json
 $ cmakeless install --prefix dist     # install rules and export sets

@@ -39,7 +39,9 @@ SUPPLY_CHAIN_MODES: frozenset[str] = frozenset({"default", "strict"})
 
 # Build instrumentation the CLI can switch on for one run, each in its own
 # build tree so the normal build never changes.
-INSTRUMENTATIONS: frozenset[str] = frozenset({"coverage", "pgo-generate", "pgo-use", "time-trace"})
+INSTRUMENTATIONS: frozenset[str] = frozenset(
+    {"coverage", "fuzz", "pgo-generate", "pgo-use", "time-trace"}
+)
 
 # The dependency acquisition strategies a project can opt into. "auto" is the
 # find_package-then-FetchContent fallback; "provided" means a tool driving

@@ -71,6 +71,35 @@ class Rules:
         return cls(("core_guidelines",), ("cppcoreguidelines-*",))
 
     @classmethod
+    def recommended(cls) -> Rules:
+        """Checks that find bugs, with the opinionated and noisy ones left out.
+
+        Returns:
+            The rule set.
+        """
+        return cls(
+            ("recommended",),
+            (
+                "bugprone-*",
+                "-bugprone-easily-swappable-parameters",
+                # Any main() that prints to a stream trips this one.
+                "-bugprone-exception-escape",
+                "clang-analyzer-*",
+                "concurrency-*",
+                "performance-*",
+                "portability-*",
+                "-portability-avoid-pragma-once",
+                "modernize-*",
+                "-modernize-use-trailing-return-type",
+                "misc-unused-*",
+                "cppcoreguidelines-init-variables",
+                "cppcoreguidelines-pro-type-member-init",
+                "cppcoreguidelines-slicing",
+                "cppcoreguidelines-virtual-class-destructor",
+            ),
+        )
+
+    @classmethod
     def modern(cls) -> Rules:
         """Modernization and readability checks for day-to-day hygiene.
 

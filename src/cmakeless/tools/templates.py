@@ -14,6 +14,8 @@ from pathlib import Path
 from string import Template
 
 from cmakeless.api.extensions import TEMPLATE_ENTRY_POINT_GROUP
+from cmakeless.api.rules import Rules
+from cmakeless.driver.checkers import render_format_file
 from cmakeless.errors import ConfigurationError
 
 _GITIGNORE = """\
@@ -24,16 +26,9 @@ compile_commands.json
 __pycache__/
 """
 
-_CLANG_FORMAT = """\
-BasedOnStyle: LLVM
-IndentWidth: 4
-ColumnLimit: 100
-"""
-
-_CLANG_TIDY = """\
-Checks: "bugprone-*,modernize-*,performance-*,readability-*,-readability-magic-numbers"
-WarningsAsErrors: ""
-"""
+# Editors read these files, so the scaffold writes out the built-in defaults.
+_CLANG_FORMAT = render_format_file()
+_CLANG_TIDY = f'Checks: "-*,{",".join(Rules.recommended().checks)}"\n'
 
 _CI = """\
 name: build
@@ -57,6 +52,16 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - run: cmakeless test
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - run: pip install "cmakeless[tools]"
+      - run: cmakeless check --strict
 """
 
 _BUILD_DESCRIPTION_TEST = """\
@@ -93,8 +98,7 @@ _MAIN = """\
 #include <cstdlib>
 #include <iostream>
 
-auto main() -> int
-{
+auto main() -> int {
     std::cout << "Hello from $name!\\n";
     return EXIT_SUCCESS;
 }
@@ -102,9 +106,9 @@ auto main() -> int
 
 _APP: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Project
+from cmakeless import Project, Quality
 
-project = Project("$name", version="0.1.0", cpp_std=20, warnings="strict")
+project = Project("$name", version="0.1.0", cpp_std=20, warnings="strict", quality=Quality())
 project.add_executable("$name", sources=["src/main.cpp"])
 project.build()
 """,
@@ -113,9 +117,9 @@ project.build()
 
 _LIBRARY: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Project
+from cmakeless import Project, Quality
 
-project = Project("$name", version="1.0.0", cpp_std=20, warnings="max")
+project = Project("$name", version="1.0.0", cpp_std=20, warnings="max", quality=Quality())
 
 lib = project.add_library(
     "$name",
@@ -157,9 +161,9 @@ auto add(int left, int right) -> int { return left + right; }
 }  // namespace $name
 """,
     "tests/${name}_test.cpp": """\
-#include <gtest/gtest.h>
-
 #include "$name/$name.hpp"
+
+#include <gtest/gtest.h>
 
 TEST(Add, AddsTwoIntegers) { EXPECT_EQ($name::add(2, 3), 5); }
 """,
@@ -167,9 +171,9 @@ TEST(Add, AddsTwoIntegers) { EXPECT_EQ($name::add(2, 3), 5); }
 
 _GAME: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Preset, Profile, Project
+from cmakeless import Preset, Profile, Project, Quality
 
-project = Project("$name", version="0.1.0", cpp_std=23, warnings="strict")
+project = Project("$name", version="0.1.0", cpp_std=23, warnings="strict", quality=Quality())
 
 engine = project.add_library("engine", sources=["src/engine/*.cpp"], public_headers="include/")
 engine.unity = True
@@ -210,8 +214,7 @@ auto step(int tick) -> int { return tick + 1; }
 
 #include "engine/world.hpp"
 
-auto main() -> int
-{
+auto main() -> int {
     int tick = 0;
     for (int frame = 0; frame < 3; ++frame) {
         tick = engine::step(tick);
@@ -224,9 +227,16 @@ auto main() -> int
 
 _EMBEDDED: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Preset, Profile, Project, Toolchain
+from cmakeless import Preset, Profile, Project, Quality, Toolchain
 
-project = Project("$name", version="0.1.0", cpp_std=20, c_std=11, profile=Profile.embedded())
+project = Project(
+    "$name",
+    version="0.1.0",
+    cpp_std=20,
+    c_std=11,
+    profile=Profile.embedded(),
+    quality=Quality(),
+)
 
 firmware = project.add_executable("$name", sources=["src/main.cpp", "src/hal.c"])
 
@@ -242,26 +252,22 @@ int hal_read_sensor(void) { return 42; }
     "src/main.cpp": """\
 extern "C" int hal_read_sensor(void);
 
-auto main() -> int
-{
-    return hal_read_sensor() == 42 ? 0 : 1;
-}
+auto main() -> int { return hal_read_sensor() == 42 ? 0 : 1; }
 """,
 }
 
 _PYTHON_EXT: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Project
+from cmakeless import Project, Quality
 
-project = Project("$name", version="0.1.0", cpp_std=20)
+project = Project("$name", version="0.1.0", cpp_std=20, quality=Quality())
 project.add_python_module("$name", sources=["src/bindings.cpp"], binding="nanobind")
 project.build()
 """,
     "src/bindings.cpp": """\
 #include <nanobind/nanobind.h>
 
-NB_MODULE($name, module)
-{
+NB_MODULE($name, module) {
     module.def("add", [](int left, int right) { return left + right; });
 }
 """,
@@ -276,7 +282,7 @@ def test_add() -> None:
 
 _LOW_LATENCY: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Profile, Project
+from cmakeless import Profile, Project, Quality
 
 project = Project(
     "$name",
@@ -284,6 +290,7 @@ project = Project(
     cpp_std=23,
     warnings="max",
     profile=Profile.low_latency() | Profile.hardened(),
+    quality=Quality(threads=True),
 )
 project.warnings_as_errors = True
 

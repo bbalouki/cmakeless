@@ -4,6 +4,26 @@ Questions people ask when they first meet cmakeless, and the reasoning
 behind each answer. Read this before proposing a change in direction: most
 of these were weighed carefully, and the reasons still hold.
 
+## Is CMakeless still a CMake generator?
+
+Yes, and that is now one part of it. The build was the first problem worth
+solving, and generating CMake is still how it is solved. The same description
+already names every target, dependency, and platform, which is what the other
+C++ tools need to be told, so CMakeless sets those up and runs them too. See
+[The C++ toolchain](toolchain.md).
+
+Nothing about the build changed: the generated CMake is still standalone, and
+the checks never appear in it.
+
+## Should C++ projects be rewritten in Rust to be safe?
+
+That is a reasonable choice for some projects, and not one this tool argues
+with. For the enormous amount of C++ that exists and works, there is a cheaper
+first step: turn on the tools that already find most memory, threading, and
+undefined-behavior bugs. They are not a proof, since sanitizers only see code
+that runs, but most projects have never used them, and what stopped them was
+setup.
+
 ## Isn't Python, then CMake, then Ninja overkill?
 
 The chain looks long, but each step does a different job, and the Python step

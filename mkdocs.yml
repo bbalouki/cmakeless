@@ -1,5 +1,5 @@
 site_name: CMakeless
-site_description: Write C++ builds in Python, get clean CMakeLists.txt.
+site_description: One toolchain for C++, described in Python and built by CMake.
 site_url: https://bbalouki.github.io/cmakeless/
 repo_url: https://github.com/bbalouki/cmakeless
 repo_name: bbalouki/cmakeless
@@ -41,6 +41,7 @@ nav:
       - Introduction: INTRODUCTION.md
       - Architecture: ARCHITECTURE.md
       - Tutorial: tutorial.md
+      - The C++ Toolchain: toolchain.md
       - Cookbook: cookbook.md
       - Testing Build Descriptions: testing.md
       - Conan Recipes: conan.md

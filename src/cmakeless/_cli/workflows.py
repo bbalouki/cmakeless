@@ -147,11 +147,15 @@ def lint(
     report: Annotated[str, typer.Option("--report", help='"text" or "sarif"')] = "text",
     output: OutputOption = None,
     exit_code: ExitCodeOption = False,
+    fix: Annotated[bool, typer.Option("--fix", help="apply the fixes clang-tidy offers")] = False,
+    jobs: JobsOption = None,
 ) -> None:
-    """Run clang-tidy over every project source; SARIF feeds GitHub code scanning."""
+    """Run clang-tidy and cppcheck over the project; SARIF feeds GitHub code scanning."""
     if report not in ("text", "sarif"):
         raise ConfigurationError(f'--report {report!r} must be "text" or "sarif".')
-    options = _context.RunOptions(report=report, output=output, exit_code=exit_code)
+    options = _context.RunOptions(
+        report=report, output=output, exit_code=exit_code, fix=fix, jobs=jobs
+    )
     run_script_verb("lint", file=file, options=options)
 
 

@@ -393,6 +393,12 @@ class RunOptions:
         workspace_project: The one workspace member to run, or None for all.
         affected_since: A git revision; only workspace members changed
             since it run.
+        fix: True to repair what a check finds before reporting the rest.
+        check: True when 'cmakeless format' should report, not rewrite.
+        fast: True to run only the checks that need no configured build.
+        strict: True when a skipped check should fail 'cmakeless check'.
+        open_result: True to open what a verb generated.
+        profiler: The profiler 'cmakeless perf' uses, or None to choose.
         json_events: True to stream every progress event as JSON lines
             instead of the console display.
     """
@@ -421,6 +427,12 @@ class RunOptions:
     workspace_project: str | None = None
     affected_since: str | None = None
     json_events: bool = False
+    fix: bool = False
+    check: bool = False
+    fast: bool = False
+    strict: bool = False
+    open_result: bool = False
+    profiler: str | None = None
 
 
 _run_options_override: list[RunOptions] = []

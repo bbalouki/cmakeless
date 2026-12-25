@@ -34,6 +34,16 @@ _GNU_FLAG_BY_SANITIZER: dict[str, str] = {
 # AddressSanitizer stack traces are unreadable without frame pointers.
 _FRAME_POINTER_FLAG = "-fno-omit-frame-pointer"
 
+# Microsoft's library marks std::string and std::vector as ASan-annotated and
+# refuses to link against objects that are not, which every fetched dependency
+# is. Turning the annotations off keeps all of ASan but its in-container check.
+NO_STL_ANNOTATION = (
+    "-D_DISABLE_STL_ANNOTATION",
+    "-D_DISABLE_STRING_ANNOTATION",
+    "-D_DISABLE_VECTOR_ANNOTATION",
+)
+WINDOWS = "$<PLATFORM_ID:Windows>"
+
 # The only sanitizer MSVC's cl driver supports; it links the runtime itself,
 # so /fsanitize=address is a compile-only flag.
 MSVC_SUPPORTED_SANITIZERS: frozenset[str] = frozenset({"address"})
@@ -62,6 +72,7 @@ def static_sanitize_lines(
     compile_lines = [flag_line(compile_flags, GNU_SYNTAX, c_family)]
     if "address" in sanitize:
         compile_lines.append(flag_line(("/fsanitize=address",), MSVC_SYNTAX, c_family))
+        compile_lines.append(flag_line(NO_STL_ANNOTATION, WINDOWS, c_family))
     link_lines = [flag_line(gnu_flags, GNU_SYNTAX)]
     return (compile_lines, link_lines)
 
@@ -95,8 +106,27 @@ def preset_sanitize_lines(
             compile_lines.append(
                 flag_line(("/fsanitize=address",), selected, MSVC_SYNTAX, c_family)
             )
+        if name == "address":
+            compile_lines.append(flag_line(NO_STL_ANNOTATION, selected, WINDOWS, c_family))
         link_lines.append(flag_line((_GNU_FLAG_BY_SANITIZER[name],), selected, GNU_SYNTAX))
     return (compile_lines, link_lines)
+
+
+def asan_runtime_block() -> str:
+    """Pick a C runtime Clang's AddressSanitizer can work with on Windows.
+
+    It cannot intercept the debug runtime's heap, so a debug build would
+    report a bad free before the first test ran.
+
+    Returns:
+        The guarded command; it must precede every target.
+    """
+    return (
+        'if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"\n'
+        f'    AND "address" IN_LIST {SANITIZE_CACHE_VARIABLE})\n'
+        '    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")\n'
+        "endif()"
+    )
 
 
 def preset_sanitizer_union(model: ProjectModel) -> tuple[str, ...]:

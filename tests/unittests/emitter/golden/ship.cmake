@@ -27,6 +27,11 @@ set(CMAKELESS_SANITIZE "" CACHE STRING
     "Sanitizers applied to every target (semicolon-separated)"
 )
 
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+    AND "address" IN_LIST CMAKELESS_SANITIZE)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
 add_library(engine STATIC)
 
 target_sources(engine PRIVATE
@@ -49,6 +54,7 @@ target_compile_options(engine PRIVATE
 target_compile_options(engine PRIVATE
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<NOT:${CMAKELESS_MSVC_SYNTAX}>>:-fsanitize=address;-fno-omit-frame-pointer>
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,${CMAKELESS_MSVC_SYNTAX}>:/fsanitize=address>
+    $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<PLATFORM_ID:Windows>>:-D_DISABLE_STL_ANNOTATION;-D_DISABLE_STRING_ANNOTATION;-D_DISABLE_VECTOR_ANNOTATION>
 )
 
 target_link_options(engine PRIVATE
@@ -75,8 +81,10 @@ endif()
 target_compile_options(app PRIVATE
     $<$<NOT:${CMAKELESS_MSVC_SYNTAX}>:-fsanitize=address;-fsanitize=undefined;-fno-omit-frame-pointer>
     $<${CMAKELESS_MSVC_SYNTAX}:/fsanitize=address>
+    $<$<PLATFORM_ID:Windows>:-D_DISABLE_STL_ANNOTATION;-D_DISABLE_STRING_ANNOTATION;-D_DISABLE_VECTOR_ANNOTATION>
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<NOT:${CMAKELESS_MSVC_SYNTAX}>>:-fsanitize=address;-fno-omit-frame-pointer>
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,${CMAKELESS_MSVC_SYNTAX}>:/fsanitize=address>
+    $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<PLATFORM_ID:Windows>>:-D_DISABLE_STL_ANNOTATION;-D_DISABLE_STRING_ANNOTATION;-D_DISABLE_VECTOR_ANNOTATION>
 )
 
 target_link_options(app PRIVATE
@@ -110,6 +118,7 @@ target_compile_options(engine_tests PRIVATE
 target_compile_options(engine_tests PRIVATE
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<NOT:${CMAKELESS_MSVC_SYNTAX}>>:-fsanitize=address;-fno-omit-frame-pointer>
     $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,${CMAKELESS_MSVC_SYNTAX}>:/fsanitize=address>
+    $<$<AND:$<IN_LIST:address,${CMAKELESS_SANITIZE}>,$<PLATFORM_ID:Windows>>:-D_DISABLE_STL_ANNOTATION;-D_DISABLE_STRING_ANNOTATION;-D_DISABLE_VECTOR_ANNOTATION>
 )
 
 target_link_options(engine_tests PRIVATE

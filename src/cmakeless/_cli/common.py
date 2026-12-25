@@ -18,7 +18,7 @@ from cmakeless.errors import ConfigurationError
 # plain formatter rather than a terminal-width-sensitive renderer.
 app = typer.Typer(
     name="cmakeless",
-    help="Write your C++ builds in Python. Keep CMake. Lose the pain.",
+    help="One toolchain for C++: build, test, check, document, and ship from one Python file.",
     rich_markup_mode=None,
     pretty_exceptions_enable=False,
     no_args_is_help=True,

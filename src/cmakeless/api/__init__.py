@@ -28,6 +28,7 @@ from cmakeless.api.options import Option
 from cmakeless.api.presets import Preset
 from cmakeless.api.profiles import Profile
 from cmakeless.api.project import DEFAULT_BUILD_DIR_NAME, Project
+from cmakeless.api.quality import Quality
 from cmakeless.api.rules import Rules
 from cmakeless.api.signing import MacSigning, Signing, WindowsSigning
 from cmakeless.api.system import Imported, System, SystemLibrary
@@ -98,6 +99,7 @@ __all__ = [
     "ProjectView",
     "PythonBindingName",
     "PythonModule",
+    "Quality",
     "Rules",
     "ShaderArgv",
     "Signing",

@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.3.0]
+
+One toolchain for C++ (ROADMAP.md Phase 14): CMakeless now sets up and runs the
+tools that make C++ safe, not only the build. Every API change is additive.
+
+### Added
+
+- **`Quality` and `cmakeless check`.** One argument, `Project(quality=Quality())`,
+  opts into clang-format, clang-tidy, cppcheck, codespell, tests under
+  sanitizers, ThreadSanitizer, Valgrind, fuzzing, minimum coverage, and Doxygen
+  warnings, each with its own switch. `Quality.strict()` turns on all of them.
+  `check` takes `--fix`, `--fast`, `--strict`, and `--output`, and reports a
+  check that could not run as skipped, never as passed.
+- **`cmakeless format`** and `format --check`, with a built-in style when the
+  project has no `.clang-format`.
+- **`cmakeless docs`** and `project.docs()`: Doxygen without a Doxyfile.
+- **`cmakeless perf`**: profile an optimized run with samply, perf, or callgrind.
+- **`cmakeless hook`**: a git pre-commit hook that runs `check --fast`.
+- **`cmakeless skill`**: installs a skill that teaches coding assistants to use
+  CMakeless, with links to the documentation, examples, and source.
+- **`cmakeless doctor` covers the whole toolchain**: every tool, what it unlocks,
+  and how to install it on this machine, plus `--json`.
+- **`pip install "cmakeless[tools]"`** brings clang-format, clang-tidy, codespell,
+  gcovr, and Ninja, and CMakeless finds them even when installed with pipx or uv.
+- `cmakeless lint` runs in parallel and gains `--fix`, `--jobs`, and cppcheck
+  findings when `quality=` is set. SARIF reports hold one run per tool.
+- `Rules.recommended()`, `Project.version`, example 21, and the guide
+  [The C++ toolchain](docs/toolchain.md).
+
+### Changed
+
+- **Undefined behavior fails the test.** UndefinedBehaviorSanitizer only prints by
+  default, so `cmakeless test --sanitize=undefined` could pass with errors in its
+  log. Set `UBSAN_OPTIONS` to choose otherwise.
+- **`cmakeless fuzz` instruments every target**, in its own tree at `build/fuzz`.
+  Only the fuzz target was instrumented before, so the fuzzer could not see into
+  the libraries it was testing.
+- Sanitized targets compile with the Microsoft STL's container annotations off on
+  Windows, and ASan presets built with Clang there use the release C runtime.
+- `cmakeless lint` uses `Rules.recommended()` when the project has neither
+  `project.lint()` nor a `.clang-tidy`, and reports only the project's own files.
+- New projects are scaffolded with `quality=Quality()` and a strict CI check.
+
+### Fixed
+
+- `cmakeless lint` reported no findings when the generator wrote no compile
+  database, although nothing had been read. It is now an error.
+- Sanitized tests on Windows failed to link against GoogleTest and, with Clang,
+  failed to start because the runtime was not on `PATH`.
+- `binding="nanobind"`, and the `python-ext` template that uses it, failed to
+  configure: the downloaded archive lacked a submodule. It now comes from PyPI.
+- `cmakeless coverage` and `cmakeless pgo` with Clang failed on Debian and Ubuntu,
+  whose LLVM helpers are not on `PATH`. The ones beside the compiler are used now.
+- `cmakeless pgo --train` could not start a relative path or a name without `.exe`
+  on Windows, and a missing program ended in a traceback.
+- `cmakeless run` output appeared before CMakeless's own when redirected.
+
 ## [1.2.0]
 
 Build descriptions you can test, and Conan recipes as the only project file

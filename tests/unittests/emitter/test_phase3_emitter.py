@@ -122,6 +122,8 @@ def test_sanitizers_pair_compile_and_link_flags() -> None:
         "target_compile_options(app PRIVATE\n"
         "    $<$<NOT:${CMAKELESS_MSVC_SYNTAX}>:-fsanitize=address;-fno-omit-frame-pointer>\n"
         "    $<${CMAKELESS_MSVC_SYNTAX}:/fsanitize=address>\n"
+        "    $<$<PLATFORM_ID:Windows>:-D_DISABLE_STL_ANNOTATION;"
+        "-D_DISABLE_STRING_ANNOTATION;-D_DISABLE_VECTOR_ANNOTATION>\n"
         ")"
     ) in text
     assert (
@@ -152,6 +154,24 @@ def test_preset_sanitizers_ride_the_cache_variable() -> None:
         "-fsanitize=address;-fno-omit-frame-pointer>"
     ) in text
     assert "target_link_options(app PRIVATE" in text
+
+
+def test_clang_asan_presets_avoid_the_windows_debug_runtime() -> None:
+    """The runtime choice comes before any target, and only with an ASan preset."""
+    app = ExecutableModel(name="app", sources=(Path("m.cpp"),))
+    texts = [
+        emit_cmakelists(
+            make_model(
+                executables=(app,),
+                presets=(PresetModel(name="p", optimize="none", sanitize=(sanitizer,)),),
+            ),
+            tool_version=FIXED_VERSION,
+        )
+        for sanitizer in ("address", "thread")
+    ]
+    runtime = 'set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")'
+    assert texts[0].index(runtime) < texts[0].index("add_executable(app")
+    assert runtime not in texts[1]
 
 
 def test_presets_without_sanitizers_add_no_machinery() -> None:

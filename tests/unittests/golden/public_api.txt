@@ -161,7 +161,7 @@ class Profile
     safety_critical: classmethod
 
 class Project
-    __init__(self, name: 'str', *, version: 'str' = '0.1.0', cpp_std: 'int' = 17, warnings: 'str' = 'default', root: 'str | Path | None' = None, c_std: 'int | None' = None, profile: 'Profile | None' = None, supply_chain: 'str' = 'default') -> 'None'
+    __init__(self, name: 'str', *, version: 'str' = '0.1.0', cpp_std: 'int' = 17, warnings: 'str' = 'default', root: 'str | Path | None' = None, c_std: 'int | None' = None, profile: 'Profile | None' = None, supply_chain: 'str' = 'default', quality: 'Quality | None' = None) -> 'None'
     add_assets(self, directory: 'str', *, cook: 'Sequence[str]', into: 'str', name: 'str | None' = None) -> 'CustomTarget'
     add_command(self, output: 'Sequence[str]', command: 'Sequence[str]', *, depends: 'Sequence[str | Command]' = (), comment: 'str | None' = None) -> 'Command'
     add_custom_target(self, name: 'str', *, command: 'Sequence[str]', depends: 'Sequence[str | Command]' = ()) -> 'CustomTarget'
@@ -183,6 +183,7 @@ class Project
     configure(self) -> 'None'
     configure_presets(self) -> 'None'
     dependencies: property
+    docs(self, *, inputs: 'Sequence[str]' = (), main_page: 'str | None' = None, require_documentation: 'bool' = False, settings: 'Mapping[str, str] | None' = None) -> 'None'
     export(self, *, cmake: 'bool' = True, cps: 'bool' = False, pkg_config: 'bool' = False) -> 'None'
     freeze(self) -> 'ProjectModel'
     generate(self) -> 'list[Path]'
@@ -201,6 +202,7 @@ class Project
     sign(self, *, windows: 'WindowsSigning | None' = None, macos: 'MacSigning | None' = None) -> 'None'
     targets_info(self) -> 'tuple[TargetInfo, ...]'
     test(self) -> 'None'
+    version: property
 
 class ProjectView
     __init__(self, project: 'Project') -> 'None'
@@ -234,6 +236,21 @@ class PythonModule(_Target)
     raw_cmake(self, snippet: 'str') -> 'None'
     use_qt(self, major: 'int' = 6, *, components: 'Sequence[str]', resources: 'Sequence[str]' = ()) -> 'None'
 
+class Quality
+    __init__(self, *, format: 'bool | str' = True, tidy: 'bool | Rules' = True, cppcheck: 'bool' = True, spelling: 'bool' = False, sanitize: 'Sequence[str]' = ('address', 'undefined'), threads: 'bool' = False, memcheck: 'bool' = False, fuzz_seconds: 'int' = 0, min_coverage: 'float | None' = None, docs: 'bool' = False, exclude: 'Sequence[str]' = ()) -> None
+    cppcheck: member_descriptor
+    docs: member_descriptor
+    exclude: member_descriptor
+    format: member_descriptor
+    fuzz_seconds: member_descriptor
+    memcheck: member_descriptor
+    min_coverage: member_descriptor
+    sanitize: member_descriptor
+    spelling: member_descriptor
+    strict: classmethod
+    threads: member_descriptor
+    tidy: member_descriptor
+
 class RegistryEntry
     __init__(self, cmake_name: 'str', targets: 'tuple[str, ...]', component_target_template: 'str | None' = None, url_template: 'str | None' = None, sha256_by_version: 'Mapping[str, str]' = <factory>, vcpkg_name: 'str' = '', conan_name: 'str' = '') -> None
     cmake_name: member_descriptor
@@ -253,6 +270,7 @@ class Rules
     core_guidelines: classmethod
     misra_cpp_2023: classmethod
     modern: classmethod
+    recommended: classmethod
 
 class Signing
     codesign(*, identity_env: 'str') -> 'MacSigning'

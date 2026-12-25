@@ -9,7 +9,7 @@ Every architectural decision below serves four goals, in priority order:
 1. **A tiny, obvious public API.** The end user sees a handful of classes. Everything else is private machinery.
 2. **Fail early, fail in Python.** Every error that can be caught before CMake runs must be caught before CMake runs, and reported as a normal Python exception with a helpful message.
 3. **Readable output.** The generated `CMakeLists.txt` must look like an expert wrote it by hand: modern, target-centric, deterministic, diffable. Users must be able to walk away from CMakeless at any time and keep their build.
-4. **Delegate, never reimplement.** CMake does the real work: configuring, generating, building. CMakeless is a frontend, not a build system.
+4. **Delegate, never reimplement.** CMake builds, clang-tidy analyzes, Doxygen documents. CMakeless is the one place that sets each of them up, runs them, and reports what they found.
 
 ## The Big Picture: Four Layers
 
@@ -78,26 +78,26 @@ sequenceDiagram
 
 The user-facing surface is intentionally small, and the intent is that the classes you actually construct in a `cmakelessfile.py` stay close to this size forever:
 
-| Class                       | Role                                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Project`                    | The root object and facade. Owns targets, settings, and the `build()`/`configure()`/`test()`/`install()` verbs. |
-| `Executable`                  | A runnable target. Created via `project.add_executable(...)`.                                                |
-| `Library`                     | A static, shared, or header-only library. Created via `project.add_library(...)`.                            |
-| `Test`                        | A test executable registered with CTest. Created via `project.add_test(...)`.                                |
-| `PythonModule`                | A pybind11/nanobind extension module. Created via `project.add_python_module(...)`.                          |
-| `Dependency`                  | An external package requirement, usually created implicitly by `target.depends("fmt/10.2.1")`.               |
-| `Toolchain`                   | A compiler/platform description for cross or pinned builds.                                                  |
-| `Preset`                      | A named bundle of configuration (build type, flags, toolchain) mapped onto CMake presets.                    |
-| `Option`                      | A typed CMake cache variable. Created via `project.option(...)`.                                             |
-| `When`                        | A composable build-time condition (`&`/`\|`/`~`), for `define()`, `compile_options()`, and friends.           |
-| `Command` / `CustomTarget`    | A custom build step or always-run target. Created via `project.add_command(...)`/`add_custom_target(...)`.  |
-| `CMakeModule`                 | A reflected `include()`/`include_module()`, with validated `.call()`/`.variable()` access.                   |
-| `CMakeGlobals`                | Every CMake variable a real configure defined, as attributes. Created via `project.cmake_globals()`.         |
-| `System` / `Imported`         | Typed link targets: the thread library, OS libraries, Apple frameworks, imported targets.                    |
-| `Profile` / `Cpu`             | Composable industry profiles and typed CPU targeting, on the project or per target.                          |
-| `Rules` / `Signing` / `Cache` | Compliance-oriented clang-tidy rule sets, install-time signing, shared compiler caches.                      |
-| `Workspace`                   | Several projects in one repository, built against one shared lockfile.                                       |
-| `ProjectView` / `TargetView`  | Read-only views for testing a description. Created via `load_project(...)`, never by building.               |
+| Class                         | Role                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `Project`                     | The root object and facade. Owns targets, settings, and the `build()`/`configure()`/`test()`/`install()` verbs. |
+| `Executable`                  | A runnable target. Created via `project.add_executable(...)`.                                                   |
+| `Library`                     | A static, shared, or header-only library. Created via `project.add_library(...)`.                               |
+| `Test`                        | A test executable registered with CTest. Created via `project.add_test(...)`.                                   |
+| `PythonModule`                | A pybind11/nanobind extension module. Created via `project.add_python_module(...)`.                             |
+| `Dependency`                  | An external package requirement, usually created implicitly by `target.depends("fmt/10.2.1")`.                  |
+| `Toolchain`                   | A compiler/platform description for cross or pinned builds.                                                     |
+| `Preset`                      | A named bundle of configuration (build type, flags, toolchain) mapped onto CMake presets.                       |
+| `Option`                      | A typed CMake cache variable. Created via `project.option(...)`.                                                |
+| `When`                        | A composable build-time condition (`&`/`\|`/`~`), for `define()`, `compile_options()`, and friends.             |
+| `Command` / `CustomTarget`    | A custom build step or always-run target. Created via `project.add_command(...)`/`add_custom_target(...)`.      |
+| `CMakeModule`                 | A reflected `include()`/`include_module()`, with validated `.call()`/`.variable()` access.                      |
+| `CMakeGlobals`                | Every CMake variable a real configure defined, as attributes. Created via `project.cmake_globals()`.            |
+| `System` / `Imported`         | Typed link targets: the thread library, OS libraries, Apple frameworks, imported targets.                       |
+| `Profile` / `Cpu`             | Composable industry profiles and typed CPU targeting, on the project or per target.                             |
+| `Rules` / `Signing` / `Cache` | Compliance-oriented clang-tidy rule sets, install-time signing, shared compiler caches.                         |
+| `Workspace`                   | Several projects in one repository, built against one shared lockfile.                                          |
+| `ProjectView` / `TargetView`  | Read-only views for testing a description. Created via `load_project(...)`, never by building.                  |
 
 Alongside these builders, the public surface also re-exports read-only result types (`CMakeInfo`, `CompilerInfo`, `TargetInfo`, `RegistryEntry`), the `Observer` event types (`StepStarted`, `StepFinished`, `StepFailed`, `BuildEvent`), the error hierarchy (see below), the version floors and conventions the emitter works to (`CMAKE_MINIMUM_VERSION`, `CXX_MODULES_MINIMUM_VERSION`, `MIN_PYTHON_VERSION`, `BUILD_SCRIPT_NAME`), the free-threading helpers (`gil_enabled`, `parallel_map`), and the deprecation helpers (`deprecated`, `warn_deprecated_argument`): data, diagnostics, and utilities you read or call, not classes you construct. Several of those are defined in underscore-prefixed modules, which is exactly why they are re-exported here: a user must never reach a public name through a submodule, and a test enforces that every public name in a private module appears in `__all__`. `cmakeless.__all__` is the authoritative, current list, and since 1.0 it is frozen: `tests/unittests/test_public_api.py` snapshots every exported name, its inherited methods, and their full signatures against a golden file, so drift fails CI rather than review. What that promise does and does not cover is spelled out in [STABILITY](stability.md).
 
@@ -115,7 +115,7 @@ The user's build description lives in **`cmakelessfile.py`** at the project root
 
 Both invocation styles are first-class:
 
-```console
+```bash
 $ python cmakelessfile.py   # the script is the tool
 $ cmakeless build           # the CLI finds cmakelessfile.py and runs it
 $ cmakeless configure --preset debug
@@ -149,9 +149,10 @@ cmakeless/
 │       ├── api/              # layer 1: Project, targets, profiles, workflows, workspaces
 │       ├── model/            # layer 2: frozen dataclasses, languages, validation
 │       ├── emitter/          # layer 3: model -> CMake (flags, targets, install, tests)
-│       ├── driver/           # layer 4: subprocess, File API, profiling, SARIF
+│       ├── driver/           # layer 4: subprocess, File API, tool catalogue, checkers, SARIF
 │       ├── deps/             # dependency-provider strategies, downloads, SBOMs
-│       └── tools/            # above the layers: the CMake importer, templates
+│       └── tools/            # above the layers: importer, templates, git hook, skill installer
+│       └── skills/           # the agent skill that ships in the package
 ├── tests/
 │   ├── unittests/            # mirrors src/ structure; pytest
 │   └── integration/          # builds every examples/ project for real
@@ -162,6 +163,7 @@ cmakeless/
     ├── ARCHITECTURE.md       # this file
     ├── FEATURES.md           # the before/after feature catalog
     ├── ROADMAP.md            # phase-by-phase plan
+    ├── toolchain.md          # every check and verb, and what to install
     ├── tutorial.md           # a ten-minute, linear first project
     ├── cookbook.md           # task-oriented recipes
     ├── migration.md          # introducing CMakeless into raw CMake
@@ -210,6 +212,25 @@ that already held the most logic:
 - **Plugins at the edges.** Registry entries, toolchains, templates, and
   target extensions load from entry points; extension output is fenced in the
   generated file with the plugin's name and version.
+
+## How the Toolchain Fits the Layers
+
+The checks added in 1.3 follow the same division as the build:
+
+- **One catalogue.** `driver/toolbox.py` lists every external tool with its
+  executables, what it unlocks, and its install command per platform.
+  `cmakeless doctor`, the checks, and every "is not on PATH" error read from
+  it, so a new tool is described once.
+- **One adapter per tool.** `driver/checkers.py`, `driver/doxygen.py`, and
+  `driver/profilers.py` build the command lines and turn output into `Finding`
+  objects. They share one rule: a tool that fails without reporting anything is
+  an error, never a clean result.
+- **The policy is data.** `api/quality.py` holds `Quality`, a frozen dataclass.
+  It is not part of the model, because it changes how a project is checked and
+  never what CMake is generated.
+- **One gate.** `api/_checks.py` holds a table of checks, each with a name, the
+  switch that enables it, the tool it needs, and a function. Adding a check is
+  adding a row.
 
 ## Error Handling: Errors Are a Feature
 

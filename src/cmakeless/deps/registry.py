@@ -103,12 +103,13 @@ _REGISTRY: dict[str, RegistryEntry] = {
         vcpkg_name="pybind11",
         conan_name="pybind11",
     ),
-    # nanobind exposes the nanobind_add_module() command once fetched; its
-    # release tarballs bundle the robin_map dependency it needs.
+    # nanobind exposes the nanobind_add_module() command once fetched. The PyPI
+    # source release bundles the robin_map submodule it needs; GitHub's
+    # generated archives leave submodules out, so they do not configure.
     "nanobind": RegistryEntry(
         cmake_name="nanobind",
         targets=("nanobind::nanobind",),
-        url_template="https://github.com/wjakob/nanobind/archive/refs/tags/v{version}.tar.gz",
+        url_template="https://files.pythonhosted.org/packages/source/n/nanobind/nanobind-{version}.tar.gz",
         vcpkg_name="nanobind",
         conan_name="nanobind",
     ),
