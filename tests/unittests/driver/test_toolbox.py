@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,11 @@ from cmakeless.driver.toolbox import (
     TOOLBOX,
     expose_bundled_tools,
     expose_sanitizer_runtime,
+    find_llvm_tool,
 )
+from cmakeless.errors import ToolchainError
+
+FakeTool = Callable[[str, str], None]
 
 
 @pytest.mark.parametrize("spec", [*TOOLBOX.values(), COMPILER], ids=lambda spec: spec.name)
@@ -61,3 +67,26 @@ def test_clang_on_windows_gets_its_sanitizer_runtime_on_path(
     monkeypatch.setenv("PATH", "first")
     expose_sanitizer_runtime(system, compiler)
     assert (str(runtime) in os.environ["PATH"]) is expected
+
+
+def test_llvm_helpers_come_from_the_compiler_that_built_the_project(
+    tmp_path: Path, fake_tool: FakeTool
+) -> None:
+    """A helper beside the compiler wins over another version on PATH."""
+    fake_tool("llvm-cov", "")
+    on_path = Path(shutil.which("llvm-cov") or "")
+    beside = tmp_path / "llvm-18" / "bin"
+    beside.mkdir(parents=True)
+    helper = beside / on_path.name
+    shutil.copy(on_path, helper)
+    assert Path(find_llvm_tool("llvm-cov", str(beside / "clang++"))) == helper
+    assert Path(find_llvm_tool("llvm-cov", "")) == on_path
+
+
+def test_a_missing_llvm_helper_is_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error says where it was looked for, not that a file was not found."""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ToolchainError, match="neither beside the compiler nor on PATH"):
+        find_llvm_tool("llvm-cov", str(tmp_path / "clang++"))
