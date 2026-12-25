@@ -18,12 +18,17 @@ Exactly four things:
    `cmakeless evidence` writes.
 3. **The command line**: verb names, flag names and their meanings, the exit
    codes (`0` success, `1` a CMakeless error or a failed check such as
-   `diff --exit-code`, `2` a usage error), and the shape of the `--json` event
-   lines (an `"event"` field naming the event class, then its fields).
+   `diff --exit-code`, `2` a usage error), the shape of the `--json` event
+   lines (an `"event"` field naming the event class, then its fields), and the
+   fields of `doctor --json` and `check --output`.
 4. **The pytest plugin**: the `cmake_snapshot` fixture, its arguments, the
    `--update-cmake-snapshots` option, and the snapshot directory layout
    (`snapshots/<test name>/`, one `<generated file>.snapshot` file per
    generated file).
+
+The built-in clang-format style and `Rules.recommended()` may gain checks in a
+minor release, because new tool versions find new bugs. Pin them with your own
+`.clang-format`, `.clang-tidy`, or `Rules` when that matters.
 
 Anything else is implementation detail, including `cmakeless.model`,
 `cmakeless.emitter`, `cmakeless.driver`, and `cmakeless.deps`, every name
@@ -68,7 +73,7 @@ def private_headers(self, *dirs: str) -> None:
 
 To see them in your own build, run Python with warnings enabled:
 
-```console
+```bash
 $ python -W error::DeprecationWarning cmakelessfile.py
 ```
 
