@@ -18,8 +18,11 @@ from typing import TYPE_CHECKING
 
 from cmakeless._version import __version__
 from cmakeless.api import _context
+from cmakeless.api._checks import run_check
+from cmakeless.api._docs import run_docs
 from cmakeless.api._evidence import verify_reproducible, write_evidence
-from cmakeless.api._quality import run_coverage, run_fuzz, run_lint_report, run_pgo, run_profile
+from cmakeless.api._lint import run_format, run_lint_report
+from cmakeless.api._quality import run_coverage, run_fuzz, run_perf, run_pgo, run_profile
 from cmakeless.api._runs import build_options, test_options
 from cmakeless.deps.lockfile import LockedPackage, read_lockfile, write_lockfile
 from cmakeless.deps.registry import registry_entry
@@ -322,6 +325,10 @@ _WORKFLOWS: dict[str, Callable[[Project], None]] = {
     "pgo": run_pgo,
     "profile": run_profile,
     "lint": run_lint_report,
+    "check": run_check,
+    "format": run_format,
+    "docs": run_docs,
+    "perf": run_perf,
     "evidence": write_evidence,
     "verify": verify_reproducible,
 }
