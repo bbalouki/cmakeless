@@ -37,6 +37,7 @@ from cmakeless.emitter.quoting import quote_argument
 from cmakeless.emitter.sanitizers import (
     MSVC_SUPPORTED_SANITIZERS,
     SANITIZE_CACHE_VARIABLE,
+    asan_runtime_block,
     preset_sanitize_lines,
     preset_sanitizer_union,
     static_sanitize_lines,
@@ -1059,6 +1060,8 @@ class _CMakeListsVisitor:
                 f"    endforeach()\n"
                 f"endif()"
             )
+        if "address" in union:
+            sections.append(asan_runtime_block())
         return sections
 
     def _visit_header_only_library(self, target: LibraryModel) -> str:
