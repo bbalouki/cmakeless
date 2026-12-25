@@ -30,12 +30,12 @@ from cmakeless.driver.insight import (
     read_ninja_log,
 )
 from cmakeless.driver.profilers import record_profile, select_profiler, view_profile
-from cmakeless.driver.toolbox import TOOLBOX
+from cmakeless.driver.toolbox import TOOLBOX, find_llvm_tool
 from cmakeless.emitter.instrumentation import CLANG_PROFDATA_NAME, PGO_DIRECTORY_VARIABLE
-from cmakeless.errors import CmakelessError, ConfigurationError, ToolchainError
+from cmakeless.errors import CmakelessError, ConfigurationError
 
 if TYPE_CHECKING:
-    from cmakeless.api.project import Project
+    from cmakeless.api.project import Project, _Prepared
 
 _TOP = 10
 _OPTIMIZED_BUILD = "RelWithDebInfo"
@@ -75,7 +75,7 @@ def run_coverage(project: Project) -> None:
         prepared.driver.configure(defines=(("CMAKE_BUILD_TYPE", "Debug"),))
         prepared.driver.build(build_options())
         prepared.driver.test(test_options(), build=build_options())
-        compiler = _cxx_compiler_id(prepared.driver.cmake_info())
+        info = prepared.driver.cmake_info()
     gcovr = TOOLBOX["gcovr"].find()
     if gcovr is None:
         print(
@@ -83,26 +83,29 @@ def run_coverage(project: Project) -> None:
             f"For HTML and Cobertura reports: {TOOLBOX['gcovr'].install_hint()}"
         )
         return
-    _write_coverage_report(project, gcovr, prepared.build_dir, compiler)
+    _write_coverage_report(project, gcovr, prepared.build_dir, info)
 
 
-def _write_coverage_report(project: Project, gcovr: str, build_dir: Path, compiler: str) -> None:
+def _write_coverage_report(project: Project, gcovr: str, build_dir: Path, info: CMakeInfo) -> None:
     """Turn raw coverage data into HTML and Cobertura reports.
 
     Args:
         project: The project being measured.
         gcovr: The gcovr executable.
         build_dir: The instrumented build tree.
-        compiler: The C++ compiler id, which decides who reads the raw data.
+        info: The configured build, whose compiler decides who reads the raw data.
 
     Raises:
         CmakelessError: When gcovr fails or coverage is below the minimum.
+        ToolchainError: When Clang built the project and llvm-cov is missing.
     """
     report = build_dir / "report"
     report.mkdir(parents=True, exist_ok=True)
     command = [gcovr, "--root", str(project.root), "--object-directory", str(build_dir)]
-    if compiler in ("Clang", "AppleClang"):
-        command.extend(("--gcov-executable", "llvm-cov gcov"))
+    if _cxx_compiler_id(info) in ("Clang", "AppleClang"):
+        # gcovr splits this like a shell, so spaces and backslashes need care.
+        reader = Path(find_llvm_tool("llvm-cov", _cxx_compiler_path(info))).as_posix()
+        command.extend(("--gcov-executable", f"{shlex.quote(reader)} gcov"))
     command.extend(("--exclude", ".*/_deps/.*", "--exclude", ".*/build/.*"))
     command.extend(("--html-details", str(report / "index.html")))
     command.extend(("--cobertura", str(report / "cobertura.xml"), "--print-summary"))
@@ -127,6 +130,18 @@ def _cxx_compiler_id(info: CMakeInfo) -> str:
         The id, or an empty string when CMake reported none.
     """
     return next((c.compiler_id for c in info.compilers if c.language == "CXX"), "")
+
+
+def _cxx_compiler_path(info: CMakeInfo) -> str:
+    """Read the C++ compiler's path from a CMakeInfo.
+
+    Args:
+        info: The CMakeInfo the driver read after configure.
+
+    Returns:
+        The path, or an empty string when CMake cached none.
+    """
+    return str(dict(info.options).get("CMAKE_CXX_COMPILER", ""))
 
 
 def run_fuzz(project: Project) -> None:
@@ -221,16 +236,16 @@ def run_pgo(project: Project) -> None:
     profiles.mkdir(parents=True, exist_ok=True)
     defines = ((PGO_DIRECTORY_VARIABLE, profiles.as_posix()), ("CMAKE_BUILD_TYPE", "Release"))
     with _instrumented("pgo-generate"):
-        _configure_and_build(project, defines)
+        generated = _configure_and_build(project, defines)
     environment = {**os.environ, "LLVM_PROFILE_FILE": str(profiles / "%m-%p.profraw")}
     subprocess.run(shlex.split(options.train), check=True, cwd=project.root, env=environment)
-    _merge_clang_profiles(profiles)
+    _merge_clang_profiles(profiles, _cxx_compiler_path(generated.driver.cmake_info()))
     with _instrumented("pgo-use"):
-        build_dir = _configure_and_build(project, defines)
-    print(f"[cmakeless] Profile-optimized build is in {build_dir}")
+        optimized = _configure_and_build(project, defines)
+    print(f"[cmakeless] Profile-optimized build is in {optimized.build_dir}")
 
 
-def _configure_and_build(project: Project, defines: tuple[tuple[str, str], ...]) -> Path:
+def _configure_and_build(project: Project, defines: tuple[tuple[str, str], ...]) -> _Prepared:
     """Run one stage of an instrumented pipeline.
 
     Args:
@@ -238,21 +253,22 @@ def _configure_and_build(project: Project, defines: tuple[tuple[str, str], ...])
         defines: Extra cache settings for the configure step.
 
     Returns:
-        The stage's build tree.
+        The stage's driver and build tree.
     """
     prepared = project._prepare()
     prepared.driver.configure(defines=defines)
     prepared.driver.build(build_options())
-    return prepared.build_dir
+    return prepared
 
 
-def _merge_clang_profiles(profiles: Path) -> None:
+def _merge_clang_profiles(profiles: Path, compiler: str) -> None:
     """Merge Clang's raw profiles into the single file -fprofile-use reads.
 
     GCC reads its .gcda files in place, so this does nothing for GCC.
 
     Args:
         profiles: The profile directory.
+        compiler: The C++ compiler's path.
 
     Raises:
         ToolchainError: When Clang profiles exist but llvm-profdata is missing.
@@ -260,12 +276,7 @@ def _merge_clang_profiles(profiles: Path) -> None:
     raw = sorted(profiles.glob("*.profraw"))
     if not raw:
         return
-    tool = shutil.which("llvm-profdata")
-    if tool is None:
-        raise ToolchainError(
-            "Clang wrote raw profiles, but llvm-profdata is not on PATH to merge them. "
-            "It ships with LLVM; add its bin directory to PATH."
-        )
+    tool = find_llvm_tool("llvm-profdata", compiler)
     output = profiles / CLANG_PROFDATA_NAME
     subprocess.run([tool, "merge", f"-output={output}", *map(str, raw)], check=True)
 
