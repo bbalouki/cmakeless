@@ -1,7 +1,11 @@
-# CMakeless: Write Your C++ Builds in Python. Keep CMake. Lose the Pain.
+# CMakeless: One Toolchain for C++
 
 > _"CMake gets the job done. Nobody said you have to enjoy it."_
 > Every C++ developer, at some point, silently.
+
+CMakeless brings the C++ tools together: the build, the dependencies, the formatter, the analyzers, the sanitizers, the fuzzer, the profiler, and the documentation. You describe the project once, in Python, and run one command for each job. Your work is the code.
+
+This page tells the story from the beginning, which is the build.
 
 ## The 11 PM Ritual
 
@@ -72,11 +76,35 @@ project.build()
 
 Then:
 
-```console
+```bash
 $ cmakeless build
 ```
 
 That is the whole thing. No `PARENT_SCOPE`. No semicolons pretending to be lists. No guessing whether a variable needs quotes. If you make a mistake, you get a Python exception with a real message and a real stack trace, at the moment you make it, not a cryptic configure-time failure three layers deep in someone else's module.
+
+## The Build Was Only the First Part
+
+Fixing the build language removes one kind of pain. The next one is right behind it.
+
+C++ has excellent tools for writing safe code. AddressSanitizer finds memory errors. UndefinedBehaviorSanitizer finds the overflow that only breaks in release mode. ThreadSanitizer finds the race you see once a month. clang-tidy and cppcheck find bugs without running anything, and a fuzzer finds the input nobody thought of. All of them are free.
+
+Most projects use none of them. Not because their developers do not care, but because each tool is another evening like the one above: flags that must be on both the compile and the link line, a compiler that lacks the one you wanted, a config file copied from somewhere, a script to run it all, and a CI job that slowly goes stale.
+
+It is the same problem as the build, so it gets the same answer. CMakeless already knows your targets, your compiler, and your platform, which is everything those tools need to be told:
+
+```python
+from cmakeless import Project, Quality
+
+project = Project("mygame", cpp_std=23, quality=Quality())
+```
+
+```bash
+$ cmakeless check
+```
+
+That formats, analyzes, and tests under sanitizers, with nothing else to write. `cmakeless doctor` tells you which tools are missing and what each would unlock. [The C++ toolchain](toolchain.md) describes all of it.
+
+People say C++ cannot be written safely. It can, with discipline. We would rather the tools supplied the discipline.
 
 ## Why Python, Specifically
 
@@ -104,12 +132,14 @@ If you have never suffered any of this, genuinely, we are happy for you. For eve
 1. **A small API you can hold in your head.** A handful of classes. If you need the documentation open in a permanent tab, we have failed.
 2. **Boring, readable output.** The generated CMake is modern, target-centric, and clean enough to commit and to leave behind if you ever stop using us.
 3. **Errors at author time, in plain language.** Mistakes are caught in Python, before CMake ever runs.
-4. **No lock-in, ever.** CMakeless delegates to CMake; it does not replace it. Walking away costs you nothing but the pleasure.
+4. **The checks come with it.** Every tool that makes C++ safer is one switch away, and a check that did not run is never reported as passed.
+5. **No lock-in, ever.** CMakeless delegates to CMake and to each tool it runs; it replaces none of them. Walking away costs you nothing but the pleasure.
 
 Your build script should be the most boring file in your repository. Let us make it boring together.
 
 ## Read Next
 
+- [The C++ toolchain](toolchain.md): Every check and verb, and what to install.
 - [ARCHITECTURE](ARCHITECTURE.md): How CMakeless is designed, layer by layer.
 - [FEATURES](FEATURES.md): Everything the library does for you, with before/after comparisons.
 - [ROADMAP](ROADMAP.md): Where we are going and when.
