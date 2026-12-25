@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cmakeless.errors import ToolchainError
+
 PLATFORMS: tuple[str, ...] = ("linux", "macos", "windows")
 
 # The checkers that ship as Python wheels, installable next to cmakeless.
@@ -256,6 +258,37 @@ def expose_sanitizer_runtime(system_name: str, compiler: str) -> None:
     runtime = Path(completed.stdout.strip()) / "lib" / "windows"
     if completed.returncode == 0 and runtime.is_dir():
         _append_to_path(runtime)
+
+
+def find_llvm_tool(name: str, compiler: str) -> str:
+    """Locate an LLVM helper that matches the Clang that built the project.
+
+    Debian and Ubuntu link only the compiler into PATH and leave its helpers in
+    a versioned directory; Apple reaches them through xcrun.
+
+    Args:
+        name: The helper, for example "llvm-cov".
+        compiler: The C++ compiler's path, or "" when unknown.
+
+    Returns:
+        The helper's path.
+
+    Raises:
+        ToolchainError: When it is nowhere to be found.
+    """
+    beside = shutil.which(name, path=str(Path(compiler).resolve().parent)) if compiler else None
+    found = beside or shutil.which(name)
+    if found is None and (xcrun := shutil.which("xcrun")) is not None:
+        completed = subprocess.run(
+            [xcrun, "--find", name], capture_output=True, text=True, check=False
+        )
+        found = completed.stdout.strip() if completed.returncode == 0 else None
+    if not found:
+        raise ToolchainError(
+            f"'{name}' is neither beside the compiler nor on PATH. It ships with LLVM: "
+            f"{TOOLBOX['llvm-profdata'].install_hint()}"
+        )
+    return found
 
 
 def _append_to_path(directory: Path) -> None:
