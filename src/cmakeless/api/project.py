@@ -12,7 +12,7 @@ import runpy
 import shutil
 import sys
 import sysconfig
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -21,6 +21,7 @@ from cmakeless._parallel import parallel_map
 from cmakeless._version import __version__
 from cmakeless.api import _context
 from cmakeless.api._callsite import calling_frame
+from cmakeless.api._docs import DocsSettings
 from cmakeless.api._runs import build_options, test_options
 from cmakeless.api.assets import shader_steps
 from cmakeless.api.cache import Cache
@@ -31,6 +32,7 @@ from cmakeless.api.modules import CMakeModule, check_file_reference, check_modul
 from cmakeless.api.options import Option
 from cmakeless.api.presets import Preset
 from cmakeless.api.profiles import Profile
+from cmakeless.api.quality import Quality
 from cmakeless.api.rules import Rules
 from cmakeless.api.signing import MacSigning, WindowsSigning
 from cmakeless.api.targets import (
@@ -58,6 +60,7 @@ from cmakeless.driver.cmake_driver import resolve_tool
 from cmakeless.driver.file_api import CMakeInfo, TargetInfo
 from cmakeless.driver.globals import probe_globals
 from cmakeless.driver.reflection import reflect, reflect_work_dir
+from cmakeless.driver.toolbox import expose_sanitizer_runtime
 from cmakeless.emitter import emit_tree
 from cmakeless.errors import ConfigurationError
 from cmakeless.model.languages import NON_COMPILED_SUFFIXES, is_known_suffix
@@ -164,6 +167,8 @@ class Project:
         supply_chain: "default", or "strict" to refuse trust-on-first-use
             pins, plain-HTTP URLs, and unlisted system packages. Plain
             attribute.
+        quality: What 'cmakeless check' enforces, or None for the default
+            Quality(). Plain attribute.
         name: The project name (read-only property).
         root: Absolute project root directory (read-only property).
         dependencies: The project's dependency collection (read-only
@@ -181,6 +186,7 @@ class Project:
         c_std: int | None = None,
         profile: Profile | None = None,
         supply_chain: str = "default",
+        quality: Quality | None = None,
     ) -> None:
         """Start describing a project.
 
@@ -194,6 +200,7 @@ class Project:
             c_std: The C standard C sources compile with, or None.
             profile: A Profile applied to every target, or None.
             supply_chain: "default" or "strict" dependency checking.
+            quality: The checks 'cmakeless check' enforces, or None.
         """
         self._name = name
         self._version = version
@@ -206,23 +213,25 @@ class Project:
         self.c_std = c_std
         self.profile = profile
         self.supply_chain = supply_chain
+        self.quality = quality
         self.cache: bool | Cache = True
         frame = calling_frame()
         script = frame[0] if frame is not None else None
         self._root = _resolve_root(root, script)
         self._source_script = script.name if script is not None else BUILD_SCRIPT_NAME
-        self._dependencies = Dependencies(self)
-        self._generator: str | None = None
-        # The console display is the default listener; add_observer() adds more.
-        self._observers: list[Observer] = [ConsoleObserver()]
         self._init_collections()
         _context.register_project(self)
 
     def _init_collections(self) -> None:
-        """Initialize the empty target, preset, and rule collections."""
+        """Initialize everything the constructor takes no argument for."""
+        self._dependencies = Dependencies(self)
+        self._generator: str | None = None
+        # The console display is the default listener; add_observer() adds more.
+        self._observers: list[Observer] = [ConsoleObserver()]
         self._lint_clang_tidy: tuple[str, ...] = ()
         self._lint_iwyu: tuple[str, ...] = ()
         self._lint_cppcheck: tuple[str, ...] = ()
+        self._docs = DocsSettings()
         self._executables: list[Executable] = []
         self._libraries: list[Library] = []
         self._tests: list[Test] = []
@@ -249,6 +258,11 @@ class Project:
     def name(self) -> str:
         """The CMake project name."""
         return self._name
+
+    @property
+    def version(self) -> str:
+        """The project version string."""
+        return self._version
 
     @property
     def root(self) -> Path:
@@ -598,6 +612,33 @@ class Project:
         self._lint_clang_tidy = _lint_tool_names(tidy, tool="clang-tidy")
         self._lint_iwyu = _lint_tool_names(iwyu, tool="include-what-you-use")
         self._lint_cppcheck = _lint_tool_names(cppcheck, tool="cppcheck")
+
+    def docs(
+        self,
+        *,
+        inputs: Sequence[str] = (),
+        main_page: str | None = None,
+        require_documentation: bool = False,
+        settings: Mapping[str, str] | None = None,
+    ) -> None:
+        """Refine what 'cmakeless docs' generates; it needs no call to work.
+
+        Args:
+            inputs: Root-relative files or directories to document; empty for
+                every source and header in the project.
+            main_page: The Markdown file used as the front page; None picks
+                README.md when there is one.
+            require_documentation: True to warn about every undocumented
+                public declaration.
+            settings: Doxyfile settings to add or replace, for example
+                {"HTML_COLORSTYLE": "DARK"}.
+        """
+        self._docs = DocsSettings(
+            inputs=tuple(inputs),
+            main_page=main_page,
+            require_documentation=require_documentation,
+            settings=dict(settings or {}),
+        )
 
     def install(
         self,
@@ -1184,6 +1225,9 @@ class Project:
             ToolchainError: When cmake or the package manager is missing.
             CMakeError: When configuring, compiling, or a test fails.
         """
+        # UndefinedBehaviorSanitizer only prints by default, which would let a
+        # test that hit undefined behavior pass.
+        os.environ.setdefault("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         driver = self._prepare().driver
         self._configure(driver)
         driver.build(build_options())
@@ -1279,14 +1323,18 @@ class Project:
         else:
             driver.package()
 
-    def _configure(self, driver: CMakeDriver) -> None:
+    def _configure(self, driver: CMakeDriver, *, defines: Sequence[tuple[str, str]] = ()) -> None:
         """Run the configure step with the CLI's --fresh and -D settings.
 
         Args:
             driver: The driver bound to the selected build tree.
+            defines: Settings the verb needs, which the CLI's -D can override.
         """
         options = _context.active_run_options()
-        driver.configure(fresh=options.fresh, defines=options.defines)
+        driver.configure(fresh=options.fresh, defines=(*defines, *options.defines))
+        info = driver.cmake_info()
+        compiler = str(dict(info.options).get("CMAKE_CXX_COMPILER", ""))
+        expose_sanitizer_runtime(info.system_name, compiler)
 
     def _install_python_modules_into_environment(
         self, model: ProjectModel, build_dir: Path
