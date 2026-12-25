@@ -46,7 +46,7 @@ When reviews disagree, these principles win, in this order:
 
 **Setup:**
 
-```console
+```bash
 $ git clone https://github.com/bbalouki/cmakeless
 $ cd cmakeless
 $ python -m venv .venv && .venv/Scripts/activate    # or bin/activate on POSIX
