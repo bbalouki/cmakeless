@@ -1,4 +1,4 @@
-"""Per-run build instrumentation: coverage, profile-guided optimization, time traces.
+"""Per-run build instrumentation: coverage, fuzzing, PGO, and time traces.
 
 The CLI switches these on for one run, in a build tree of their own, so the
 normal build is never touched. Flags are attached per target, never as
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from cmakeless.emitter.flags import GNU_SYNTAX, MSVC_SYNTAX, flag_line, language_guard
+from cmakeless.emitter.sanitizers import NO_STL_ANNOTATION, WINDOWS
 from cmakeless.model.nodes import ProjectModel
 
 # The cache variable holding the directory PGO profiles are written to and
@@ -18,6 +19,10 @@ PGO_DIRECTORY_VARIABLE = "CMAKELESS_PGO_DIR"
 
 # The merged profile llvm-profdata writes for Clang's -fprofile-use.
 CLANG_PROFDATA_NAME = "cmakeless.profdata"
+
+# Code the fuzzer reaches needs its coverage counters and the sanitizers, or
+# the fuzzer is blind to new paths and to the bugs on them.
+_FUZZED_CODE = ("-fsanitize=fuzzer-no-link,address,undefined", "-fno-omit-frame-pointer")
 
 _CLANG = "$<CXX_COMPILER_ID:Clang,AppleClang,IntelLLVM>"
 _GCC = "$<CXX_COMPILER_ID:GNU>"
@@ -39,6 +44,13 @@ def instrumentation_section(model: ProjectModel) -> list[str]:
         sections.append(
             f'set({PGO_DIRECTORY_VARIABLE} "${{CMAKE_BINARY_DIR}}/../pgo-profiles" CACHE PATH\n'
             f'    "Where profile-guided optimization data is written and read")'
+        )
+    if "fuzz" in active:
+        # LLVM ships libFuzzer for Windows against the static runtime only.
+        sections.append(
+            'if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")\n'
+            '    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")\n'
+            "endif()"
         )
     if active & {"coverage", "pgo-generate", "pgo-use"}:
         sections.append(
@@ -68,6 +80,10 @@ def instrumentation_compile_lines(model: ProjectModel, languages: Sequence[str])
         elif name == "time-trace":
             lines.append(flag_line(("-ftime-trace",), GNU_SYNTAX, _CLANG, c_family))
             lines.append(flag_line(("/clang:-ftime-trace",), MSVC_SYNTAX, _CLANG, c_family))
+        elif name == "fuzz":
+            lines.append(flag_line(_FUZZED_CODE, GNU_SYNTAX, _CLANG, c_family))
+            lines.append(flag_line(("/fsanitize=address",), MSVC_SYNTAX, c_family))
+            lines.append(flag_line(NO_STL_ANNOTATION, WINDOWS, c_family))
         else:
             lines.extend(_pgo_lines(name, c_family))
     return lines
@@ -86,6 +102,8 @@ def instrumentation_link_lines(model: ProjectModel) -> list[str]:
     for name in model.instrumentation:
         if name == "coverage":
             lines.append(flag_line(("--coverage",), GNU_SYNTAX))
+        elif name == "fuzz":
+            lines.append(flag_line(("-fsanitize=address,undefined",), GNU_SYNTAX, _CLANG))
         elif name != "time-trace":
             lines.extend(_pgo_lines(name, None))
     return lines
