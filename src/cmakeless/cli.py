@@ -7,12 +7,15 @@ runtime context tells project.build() which step the user asked for.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from cmakeless._cli import quality as _cli_quality
 from cmakeless._cli import workflows as _cli_workflows
 from cmakeless._cli.common import (
     AffectedOption,
@@ -35,7 +38,8 @@ from cmakeless._cli.common import (
 from cmakeless._constants import BUILD_SCRIPT_NAME
 from cmakeless._version import __version__
 from cmakeless.api import _context
-from cmakeless.driver.doctor import run_diagnostics
+from cmakeless.driver.doctor import DoctorCheck, run_diagnostics
+from cmakeless.driver.toolbox import TOOLS_EXTRA, expose_bundled_tools
 from cmakeless.errors import CmakelessError, ConfigurationError
 from cmakeless.tools.templates import available_templates, render_template, write_template
 
@@ -46,7 +50,7 @@ _STATUS_COLOURS = {
 }
 
 # The workflow verbs register themselves on the shared app when imported.
-WORKFLOW_COMMANDS = _cli_workflows.COMMANDS
+WORKFLOW_COMMANDS = (*_cli_workflows.COMMANDS, *_cli_quality.COMMANDS)
 
 SanitizeOption = Annotated[
     str | None,
@@ -93,6 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         The process exit code: 0 on success, 1 on any CmakelessError, 2 on a
         usage error.
     """
+    expose_bundled_tools()
     command = typer.main.get_command(app)
     args = None if argv is None else list(argv)
     try:
@@ -145,7 +150,7 @@ def _root(
         ),
     ] = False,
 ) -> None:
-    """Write your C++ builds in Python. Keep CMake. Lose the pain."""
+    """One toolchain for C++: build, test, check, document, and ship from one Python file."""
 
 
 def _build_run_options(
@@ -382,13 +387,22 @@ def init(
 
 
 @app.command()
-def doctor() -> None:
-    """Check cmake, the generator, compilers, caches, package managers, and network.
+def doctor(
+    json_output: Annotated[
+        bool, typer.Option("--json", help="print the results as JSON, for scripts")
+    ] = False,
+) -> None:
+    """List every tool cmakeless can drive, what each unlocks, and how to install it.
 
     Raises:
         typer.Exit: With code 1 when a required check failed.
     """
-    if not _print_doctor_report():
+    checks = run_diagnostics()
+    if json_output:
+        typer.echo(json.dumps([dataclasses.asdict(check) for check in checks], indent=2))
+    else:
+        _print_doctor_report(checks)
+    if not all(check.ok for check in checks if check.required):
         raise typer.Exit(code=1)
 
 
@@ -407,21 +421,40 @@ def _parse_sanitize(raw: str | None) -> tuple[str, ...]:
     return tuple(name.strip() for name in raw.split(",") if name.strip())
 
 
-def _print_doctor_report() -> bool:
-    """Run and print the 'doctor' verb's environment diagnostics.
+def _print_doctor_report(checks: Sequence[DoctorCheck]) -> None:
+    """Print the diagnostics grouped by purpose, then how to fill the gaps.
 
-    Returns:
-        True when every required check passed, driving main()'s exit code.
+    Args:
+        checks: The diagnostics.
     """
-    checks = run_diagnostics()
     typer.echo("[cmakeless] doctor")
-    for check in checks:
-        status = "ok" if check.ok else ("FAIL" if check.required else "missing")
-        # Pad before styling so the colour codes never count toward the column
-        # width, and so stripping them on a non-terminal leaves the table aligned.
-        coloured = typer.style(f"{status:<6}", fg=_STATUS_COLOURS[status])
-        typer.echo(f"  {check.name:<10} {coloured} {check.detail}")
-    return all(check.ok for check in checks if check.required)
+    for group in dict.fromkeys(check.group for check in checks):
+        typer.echo(f"\n  {group}")
+        for check in checks:
+            if check.group == group:
+                _print_doctor_check(check)
+    missing = [check for check in checks if not check.ok and check.install]
+    if any(check.install == TOOLS_EXTRA for check in missing):
+        typer.echo(f"\n[cmakeless] Every Python-installable checker at once: {TOOLS_EXTRA}")
+    if not missing:
+        typer.echo("\n[cmakeless] Everything is installed.")
+
+
+def _print_doctor_check(check: DoctorCheck) -> None:
+    """Print one diagnostic, with what installing a missing tool would unlock.
+
+    Args:
+        check: The diagnostic.
+    """
+    status = "ok" if check.ok else ("FAIL" if check.required else "missing")
+    # Pad before styling so the colour codes never count toward the column
+    # width, and so stripping them on a non-terminal leaves the table aligned.
+    coloured = typer.style(f"{status:<8}", fg=_STATUS_COLOURS[status])
+    typer.echo(f"    {check.name:<21}{coloured}{check.detail}")
+    if not check.ok and check.unlocks:
+        typer.echo(f"{'':<33}unlocks: {check.unlocks}")
+    if not check.ok and check.install:
+        typer.echo(f"{'':<33}install: {check.install}")
 
 
 def _init_project(directory: Path, *, name: str | None, template: str = "app") -> None:
@@ -451,7 +484,7 @@ def _init_project(directory: Path, *, name: str | None, template: str = "app") -
         f"({len(written)} files)",
         fg=typer.colors.GREEN,
     )
-    typer.echo("[cmakeless] Next: run 'cmakeless build', then 'cmakeless test'.")
+    typer.echo("[cmakeless] Next: 'cmakeless build', then 'cmakeless check'.")
 
 
 def _sanitize_name(raw: str) -> str:
