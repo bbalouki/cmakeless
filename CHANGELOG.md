@@ -60,6 +60,8 @@ tools that make C++ safe, not only the build. Every API change is additive.
   configure: the downloaded archive lacked a submodule. It now comes from PyPI.
 - `cmakeless coverage` and `cmakeless pgo` with Clang failed on Debian and Ubuntu,
   whose LLVM helpers are not on `PATH`. The ones beside the compiler are used now.
+- `cmakeless pgo --train` could not start a relative path or a name without `.exe`
+  on Windows, and a missing program ended in a traceback.
 - `cmakeless run` output appeared before CMakeless's own when redirected.
 
 ## [1.2.0]
