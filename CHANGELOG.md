@@ -58,6 +58,8 @@ tools that make C++ safe, not only the build. Every API change is additive.
   failed to start because the runtime was not on `PATH`.
 - `binding="nanobind"`, and the `python-ext` template that uses it, failed to
   configure: the downloaded archive lacked a submodule. It now comes from PyPI.
+- `cmakeless coverage` and `cmakeless pgo` with Clang failed on Debian and Ubuntu,
+  whose LLVM helpers are not on `PATH`. The ones beside the compiler are used now.
 - `cmakeless run` output appeared before CMakeless's own when redirected.
 
 ## [1.2.0]
