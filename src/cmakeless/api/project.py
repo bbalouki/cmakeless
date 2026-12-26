@@ -56,7 +56,7 @@ from cmakeless.deps import (
     resolve_dependencies,
 )
 from cmakeless.driver import CMakeDriver, select_generator
-from cmakeless.driver.cmake_driver import resolve_tool
+from cmakeless.driver.cmake_driver import read_junit, resolve_tool
 from cmakeless.driver.file_api import CMakeInfo, TargetInfo
 from cmakeless.driver.globals import probe_globals
 from cmakeless.driver.reflection import reflect, reflect_work_dir
@@ -1225,13 +1225,41 @@ class Project:
             ToolchainError: When cmake or the package manager is missing.
             CMakeError: When configuring, compiling, or a test fails.
         """
+        self._run_tests()
+
+    def _run_tests(
+        self,
+        *,
+        build_dir: Path | None = None,
+        defines: Sequence[tuple[str, str]] = (),
+        report_name: str | None = None,
+    ) -> int:
+        """Configure, build, and run the test suite.
+
+        Args:
+            build_dir: A build tree overriding the usual one, or None.
+            defines: Settings for the configure step.
+            report_name: Name of a JUnit report to write into the build tree
+                and count the tests from, or None not to count them.
+
+        Returns:
+            How many tests ran, leaving out disabled and skipped ones; 0 when
+            they were not counted.
+        """
         # UndefinedBehaviorSanitizer only prints by default, which would let a
         # test that hit undefined behavior pass.
         os.environ.setdefault("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
-        driver = self._prepare().driver
-        self._configure(driver)
-        driver.build(build_options())
-        driver.test(test_options(), build=build_options())
+        prepared = self._prepare(build_dir=build_dir)
+        self._configure(prepared.driver, defines=defines)
+        prepared.driver.build(build_options())
+        if report_name is None:
+            prepared.driver.test(test_options(), build=build_options())
+            return 0
+        report = prepared.build_dir / report_name
+        # CTest writes no report when it finds no tests, so an old one would lie.
+        report.unlink(missing_ok=True)
+        prepared.driver.test(test_options(junit=report), build=build_options())
+        return sum(event.status != "skipped" for event in read_junit(report))
 
     def clean(self) -> None:
         """Delete this project's build directory, if it exists."""
