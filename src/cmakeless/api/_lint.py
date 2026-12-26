@@ -28,7 +28,7 @@ from cmakeless.errors import ToolchainError
 if TYPE_CHECKING:
     from cmakeless.api.project import Project
 
-_COMPILE_COMMANDS = "compile_commands.json"
+COMPILE_COMMANDS = "compile_commands.json"
 _EVERY_HEADER = "--header-filter=.*"
 
 
@@ -137,7 +137,7 @@ def tidy_findings(project: Project, build_dir: Path, *, fix: bool = False) -> li
     return _own(
         project,
         run_clang_tidy(
-            _project_sources(project, build_dir),
+            project_sources(project, build_dir),
             command=_tidy_command(project),
             build_dir=build_dir,
             fix=fix,
@@ -216,17 +216,17 @@ def _compile_database(build_dir: Path) -> Path:
         ToolchainError: When the generator wrote none. Reporting no findings
             would look like clean code that nothing had read.
     """
-    database = build_dir / _COMPILE_COMMANDS
+    database = build_dir / COMPILE_COMMANDS
     if not database.is_file():
         raise ToolchainError(
-            f"There is no {_COMPILE_COMMANDS} in {build_dir}, so no source can be analyzed. "
+            f"There is no {COMPILE_COMMANDS} in {build_dir}, so no source can be analyzed. "
             f"Visual Studio and Xcode generators never write one; install Ninja with: "
             f"{TOOLBOX['ninja'].install_hint()}"
         )
     return database
 
 
-def _project_sources(project: Project, build_dir: Path) -> list[Path]:
+def project_sources(project: Project, build_dir: Path) -> list[Path]:
     """List the compiled sources that belong to the project itself.
 
     Args:
