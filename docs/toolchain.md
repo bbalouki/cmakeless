@@ -78,14 +78,31 @@ The first of these that applies:
 
 | Where              | Command                         | Behavior                                               |
 | ------------------ | ------------------------------- | ------------------------------------------------------ |
-| At your desk       | `cmakeless check`               | Runs everything; reports missing tools as `skipped`    |
+| At your desk       | `cmakeless check`               | Runs everything; says what was `skipped`, and why      |
 | To repair          | `cmakeless check --fix`         | Applies clang-tidy and clang-format fixes, then checks |
 | Before each commit | `cmakeless hook`                | Installs a git hook that runs `cmakeless check --fast` |
 | In CI              | `cmakeless check --strict`      | Also fails when a check was skipped                    |
 | For other programs | `cmakeless check -o check.json` | Writes the summary as JSON                             |
 
-A check that could not run is never shown as passed. If your compiler lacks a
-sanitizer, the report names it.
+### What `skipped` means
+
+A check that could not run, or had nothing to check, is never shown as `ok`:
+
+| Reason                                              | What to do                                          |
+| --------------------------------------------------- | --------------------------------------------------- |
+| The tool is not installed                           | Run `cmakeless doctor`                              |
+| No test is declared                                 | Add one with `project.add_test()`                   |
+| Every test is empty, disabled, or skipped           | Write or enable one                                 |
+| Fuzzing is on, but no fuzz target is declared       | Add one with `project.add_fuzz_target()`            |
+| There is no source to read, or `exclude` covers all | Narrow `exclude`, or turn that check off            |
+| The compiler has no ThreadSanitizer or libFuzzer    | Use another compiler, or another platform           |
+
+This matters most for sanitizers, which only see code that runs: a program with
+no tests can hold any bug and still build cleanly. `--strict` turns every
+`skipped` into a failure, so use it in CI.
+
+When the compiler supports some of the requested sanitizers, or none, the tests
+still run and count, and the `tests` line names each one that was missing.
 
 New projects start with this wired in: `cmakeless init` writes `quality=Quality()`
 and a CI workflow that runs the strict gate.
