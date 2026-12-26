@@ -54,6 +54,8 @@ is the place to start reading. To see what a description really produces, run
 - Commit `cmakeless.lock`. Ignore `build/`.
 - Finish every change by running `cmakeless check`. Report any check it lists as
   `skipped`: it did not run, so it proves nothing.
+- Give every project a test that calls its code. Sanitizers see only code that
+  runs, so without tests the `tests` check is `skipped` and `--strict` fails.
 - Do not silence a finding to make a check pass. Fix the code, or say why the
   finding is wrong and use a narrow `// NOLINT(check-name)`.
 
@@ -142,7 +144,7 @@ AddressSanitizer and UndefinedBehaviorSanitizer. Each is a switch:
 | Build, test, run           | `cmakeless build`, `cmakeless test`, `cmakeless run myapp -- args` |
 | Check everything           | `cmakeless check`                                                  |
 | Repair, then check         | `cmakeless check --fix`                                            |
-| Fail CI on a missing tool  | `cmakeless check --strict`                                         |
+| Fail CI on a skipped check | `cmakeless check --strict`                                         |
 | Format                     | `cmakeless format`, `cmakeless format --check`                     |
 | Static analysis            | `cmakeless lint`, `cmakeless lint --report sarif -o lint.sarif`    |
 | API documentation          | `cmakeless docs --open`                                            |

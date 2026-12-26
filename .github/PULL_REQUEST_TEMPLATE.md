@@ -13,7 +13,7 @@ Closes #
 - [ ] Docs updated (`docs/*.md`) if this changes public behavior.
 - [ ] `ruff check .` and `ruff format --check .` pass locally.
 - [ ] `mypy src` passes locally (strict mode).
-- [ ] CI is green on Windows, Linux, and macOS, the build tool for a cross-platform language doesn't get to have a favorite platform.
+- [ ] CI is green on Windows and Linux (macOS jobs are paused while GitHub is short of hosted Macs), the build tool for a cross-platform language doesn't get to have a favorite platform.
 
 ## Notes for reviewers
 

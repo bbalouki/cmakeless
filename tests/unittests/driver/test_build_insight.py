@@ -66,7 +66,8 @@ def test_junit_cases_become_test_finished_events(tmp_path: Path) -> None:
     report.write_text(
         '<testsuite><testcase name="a" time="0.5"/>'
         '<testcase name="b" time="1"><failure/></testcase>'
-        '<testcase name="c" status="notrun"/></testsuite>',
+        '<testcase name="c" status="notrun"/>'
+        '<testcase name="d" status="disabled"/></testsuite>',
         encoding="utf-8",
     )
     events = read_junit(report)
@@ -74,5 +75,6 @@ def test_junit_cases_become_test_finished_events(tmp_path: Path) -> None:
         ("a", "passed"),
         ("b", "failed"),
         ("c", "skipped"),
+        ("d", "skipped"),
     ]
     assert read_junit(tmp_path / "missing.xml") == []

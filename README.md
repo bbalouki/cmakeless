@@ -16,28 +16,31 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-brightgreen.svg)](LICENSE)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-grey?logo=Linkedin&logoColor=white)](https://www.linkedin.com/in/bertin-balouki-s-15b17a1a6)
 
-**One toolchain for C++. Build, test, format, lint, sanitize, fuzz, profile, document, and ship from a single Python file. You write the code; `CMakeless` runs the tools and tells you what you missed.**
+**One command that turns on C++'s safety checks.** Add `quality=Quality()` to your project and run `cmakeless check`: it formats and analyzes your code, runs your tests under sanitizers, and tells you what it could not check.
 
 ```python
 # cmakelessfile.py
 from cmakeless import Project, Quality
 
-project = Project("hello", version="1.0.0", cpp_std=20, quality=Quality())
-project.add_executable("hello", sources=["src/main.cpp"])
+project = Project("prices", version="1.0.0", cpp_std=20, quality=Quality())
+prices = project.add_library("prices", sources=["src/*.cpp"], public_headers="include/")
+tests = project.add_test("prices_tests", sources=["tests/*.cpp"])
+tests.link(prices)
 project.build()
 ```
 
 ```bash
-$ cmakeless build
 $ cmakeless check
 [cmakeless] check
   format     ok       every file is formatted
   tidy       ok       clean
-  cppcheck   ok       clean
-  tests      ok       passed under address, undefined
+  cppcheck   FAIL     1 finding(s)
+  tests      FAIL     AddressSanitizer: heap-use-after-free ...
 ```
 
-That one `quality=` argument is the whole setup. There is no `CMakeLists.txt`, `.clang-format`, `.clang-tidy`, `Doxyfile`, or shell script to write.
+That one `quality=` argument is the whole setup for the checks. There is no `CMakeLists.txt`, `.clang-format`, `.clang-tidy`, `Doxyfile`, or shell script to write.
+
+The same file also builds, tests, profiles, documents, and packages the project: [one toolchain for C++](#the-whole-toolchain-one-command-each), instead of a dozen to wire together.
 
 > **It is still CMake underneath.** `CMakeless` generates a clean, standalone `CMakeLists.txt` and lets CMake and Ninja do the building, so every compiler, IDE, and package manager that works with CMake works with your project. Delete `CMakeless` tomorrow and the build keeps working.
 
@@ -150,10 +153,10 @@ project = Project(
 ```bash
 $ cmakeless check            # at your desk
 $ cmakeless check --fix      # apply the fixes the tools offer
-$ cmakeless check --strict   # in CI: a tool that is missing is a failure
+$ cmakeless check --strict   # in CI: a check that proved nothing is a failure
 ```
 
-A check that could not run is reported as `skipped`, with the reason, and never as passed. The full guide is [The C++ toolchain](docs/toolchain.md).
+A check that could not run, or had nothing to check, is reported as `skipped`, with the reason, and never as passed. Sanitizers only see code that runs, so a project with no tests gets `skipped`, not `ok`. The full guide is [The C++ toolchain](docs/toolchain.md).
 
 ---
 
@@ -294,7 +297,7 @@ Six commitments follow, and this project is judged against them:
 
 1. **One file, one command.** Everything about the project is in `cmakelessfile.py`. If using a tool means writing its config file first, we have not finished.
 2. **Opt in with a switch.** Each check is one argument with a sensible default. Nothing you did not ask for changes your build.
-3. **Say what was not checked.** A missing tool or an unsupported sanitizer is reported. A green result means the checks ran.
+3. **Say what was not checked.** A missing tool, an unsupported sanitizer, or a project with no tests is reported. A green result means the check ran and had something to check.
 4. **Fail early, in Python.** A missing source file, a misspelled option, or a dependency cycle is caught before CMake runs, with a stack trace that points at your own file.
 5. **Delegate, never reimplement.** We drive the best existing tool for each job, and honor its own config file when you have one.
 6. **No lock-in.** The generated `CMakeLists.txt` is modern, readable, and standalone. Leaving must always be a boring afternoon.

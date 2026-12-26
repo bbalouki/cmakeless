@@ -13,21 +13,22 @@ from typing import TYPE_CHECKING
 from cmakeless.api import _context
 from cmakeless.api._docs import generate_docs
 from cmakeless.api._lint import (
+    COMPILE_COMMANDS,
     cppcheck_findings,
     format_project,
     misformatted_files,
     print_findings,
+    project_sources,
     tidy_findings,
 )
 from cmakeless.api._quality import fuzz_target, run_coverage
-from cmakeless.api._runs import build_options, test_options
 from cmakeless.api.quality import Quality
 from cmakeless.driver.checkers import project_files, run_codespell
 from cmakeless.driver.file_api import CMakeInfo
 from cmakeless.driver.sarif import Finding
 from cmakeless.driver.toolbox import TOOLBOX
 from cmakeless.errors import CMakeError, CmakelessError
-from cmakeless.model.nodes import SANITIZERS
+from cmakeless.model.nodes import SANITIZERS, ProjectModel
 
 if TYPE_CHECKING:
     from cmakeless.api.project import Project
@@ -41,6 +42,12 @@ _SHOWN_FILES = 5
 _TEST_LAUNCHER_VERSION = (3, 29)
 _VALGRIND_ARGUMENTS = ("--error-exitcode=1", "--leak-check=full", "--quiet")
 
+_TEST_REPORT = "cmakeless-tests.xml"
+_NO_TESTS = "no test is declared, so no code ran; add one with project.add_test()"
+_NO_FILES = "there is no file to read: the project has none, or all are excluded"
+
+# The generators that write a compile database whenever anything is compiled.
+_DATABASE_GENERATORS = ("Ninja", "Makefiles")
 
 _LOGGED_STEP = re.compile(r"^== (?:configure|build|test): ", re.MULTILINE)
 
@@ -143,7 +150,10 @@ def run_check(project: Project) -> None:
         Path(options.output).write_text(document + "\n", encoding="utf-8", newline="\n")
     skipped = sum(result.status == _SKIPPED for result in results)
     if skipped:
-        print(f"[cmakeless] {skipped} check(s) did not run; see 'cmakeless doctor'.")
+        print(
+            f"[cmakeless] {skipped} check(s) proved nothing, for the reason beside each. "
+            "'cmakeless doctor' lists missing tools."
+        )
     failing = {_FAIL, _SKIPPED} if options.strict else {_FAIL}
     if any(result.status in failing for result in results):
         sys.exit(1)
@@ -226,6 +236,77 @@ def _cause(error: CMakeError) -> str:
     return "the build or a test failed"
 
 
+def _require_compiled_code(gate: _Gate) -> None:
+    """Refuse to call code clean when an analyzer would have none to read.
+
+    Args:
+        gate: The current run.
+
+    Raises:
+        _CheckSkipped: When the project compiles nothing of its own.
+    """
+    if (gate.build_dir / COMPILE_COMMANDS).is_file():
+        nothing = not project_sources(gate.project, gate.build_dir)
+    else:
+        # Any other generator never writes a database, which is an error of its own.
+        nothing = any(name in gate.info.generator for name in _DATABASE_GENERATORS)
+    if nothing:
+        raise _CheckSkipped("no compiled source to analyze: headers alone, or all excluded")
+
+
+def _run_tests(
+    gate: _Gate,
+    sanitizers: tuple[str, ...],
+    *,
+    build_dir: Path | None = None,
+    defines: tuple[tuple[str, str], ...] = (),
+) -> None:
+    """Build and run the tests, insisting that at least one really ran.
+
+    Args:
+        gate: The current run.
+        sanitizers: The sanitizers to build with.
+        build_dir: A build tree of its own, or None for the usual one.
+        defines: Settings for the configure step.
+
+    Raises:
+        _CheckSkipped: When no test ran, so a clean result would mean nothing.
+    """
+    with _context.sanitize_override(sanitizers):
+        ran = gate.project._run_tests(
+            build_dir=build_dir, defines=defines, report_name=_TEST_REPORT
+        )
+    if ran == 0:
+        declared = _declares_tests(gate.project.freeze())
+        why = "every test is empty, disabled, or skipped" if declared else _NO_TESTS
+        raise _CheckSkipped(f"it builds, but {why}")
+
+
+def _declares_tests(model: ProjectModel) -> bool:
+    """Tell whether a project, or any project inside it, declares a test.
+
+    Args:
+        model: The frozen project.
+
+    Returns:
+        True when there is something for CTest to run.
+    """
+    return bool(model.tests) or any(_declares_tests(child.project) for child in model.subprojects)
+
+
+def _require_tests(gate: _Gate) -> None:
+    """Skip a check that only watches tests run, before building for it.
+
+    Args:
+        gate: The current run.
+
+    Raises:
+        _CheckSkipped: When no test is declared.
+    """
+    if not _declares_tests(gate.project.freeze()):
+        raise _CheckSkipped(_NO_TESTS)
+
+
 def _format(gate: _Gate) -> str:
     """Check that every file is formatted.
 
@@ -237,7 +318,10 @@ def _format(gate: _Gate) -> str:
 
     Raises:
         _CheckFailed: When a file is not formatted.
+        _CheckSkipped: When there is no file to read.
     """
+    if not project_files(gate.project.root, gate.policy.exclude):
+        raise _CheckSkipped(_NO_FILES)
     names = misformatted_files(gate.project, gate.policy)
     if not names:
         return "every file is formatted"
@@ -254,9 +338,14 @@ def _spelling(gate: _Gate) -> str:
 
     Returns:
         The detail line.
+
+    Raises:
+        _CheckSkipped: When there is no file to read.
     """
     root = gate.project.root
     files = [*project_files(root, gate.policy.exclude), *sorted(root.glob("*.md"))]
+    if not files:
+        raise _CheckSkipped(_NO_FILES)
     return gate.report(run_codespell(files))
 
 
@@ -269,6 +358,7 @@ def _tidy(gate: _Gate) -> str:
     Returns:
         The detail line.
     """
+    _require_compiled_code(gate)
     findings = tidy_findings(gate.project, gate.build_dir)
     return gate.report(findings, advice="; 'cmakeless check --fix' repairs what it can")
 
@@ -282,6 +372,7 @@ def _cppcheck(gate: _Gate) -> str:
     Returns:
         The detail line.
     """
+    _require_compiled_code(gate)
     return gate.report(cppcheck_findings(gate.project, gate.build_dir))
 
 
@@ -299,10 +390,8 @@ def _tests(gate: _Gate) -> str:
     supported = supported_sanitizers(gate.info)
     # An ordinary Python cannot load a sanitized extension module.
     active = tuple(name for name in wanted if name in supported and not model.python_modules)
-    with _context.sanitize_override(active):
-        gate.project.test()
-    under = f" under {', '.join(active)}" if active else ""
-    detail = f"passed{under}" if model.tests else f"built{under}; no tests are declared"
+    _run_tests(gate, active)
+    detail = f"passed under {', '.join(active)}" if active else "passed"
     if model.python_modules and wanted:
         return f"{detail} (no sanitizers: Python cannot load sanitized modules)"
     missing = [name for name in wanted if name not in supported]
@@ -319,12 +408,12 @@ def _threads(gate: _Gate) -> str:
         The detail line.
 
     Raises:
-        _CheckSkipped: When the compiler has no ThreadSanitizer.
+        _CheckSkipped: When there is no test, or no ThreadSanitizer.
     """
+    _require_tests(gate)
     if "thread" not in supported_sanitizers(gate.info):
         raise _CheckSkipped("this compiler has no ThreadSanitizer")
-    with _context.sanitize_override(("thread",)):
-        gate.project.test()
+    _run_tests(gate, ("thread",))
     return "no data race found"
 
 
@@ -369,16 +458,17 @@ def _memcheck(gate: _Gate) -> str:
     Returns:
         The detail line.
     """
+    _require_tests(gate)
     cache = dict(gate.info.options)
     version = tuple(int(cache.get(f"CMAKE_CACHE_{part}_VERSION", 0)) for part in ("MAJOR", "MINOR"))
     hook = "TEST_LAUNCHER" if version >= _TEST_LAUNCHER_VERSION else "CROSSCOMPILING_EMULATOR"
     launcher = ";".join((TOOLBOX["valgrind"].find() or "valgrind", *_VALGRIND_ARGUMENTS))
-    prepared = gate.project._prepare(build_dir=gate.project.root / "build" / "memcheck")
-    gate.project._configure(
-        prepared.driver, defines=(("CMAKE_BUILD_TYPE", "Debug"), (f"CMAKE_{hook}", launcher))
+    _run_tests(
+        gate,
+        (),
+        build_dir=gate.project.root / "build" / "memcheck",
+        defines=(("CMAKE_BUILD_TYPE", "Debug"), (f"CMAKE_{hook}", launcher)),
     )
-    prepared.driver.build(build_options())
-    prepared.driver.test(test_options(), build=build_options())
     return "no leak or invalid access found"
 
 
@@ -393,11 +483,12 @@ def _fuzz(gate: _Gate) -> str:
 
     Raises:
         _CheckFailed: When a fuzz target crashed.
-        _CheckSkipped: When the compiler ships no libFuzzer.
+        _CheckSkipped: When no fuzz target is declared, or the compiler ships
+            no libFuzzer.
     """
     names = sorted(target.name for target in gate.project.freeze().fuzz_targets)
     if not names:
-        return "no fuzz targets are declared"
+        raise _CheckSkipped("no fuzz target is declared; add one with project.add_fuzz_target()")
     if _compiler_id(gate.info) in ("GNU", "AppleClang"):
         raise _CheckSkipped("this compiler ships no libFuzzer; build with LLVM's Clang")
     crashed = [n for n in names if fuzz_target(gate.project, n, gate.policy.fuzz_seconds) != 0]
@@ -416,8 +507,10 @@ def _coverage(gate: _Gate) -> str:
         The detail line.
 
     Raises:
-        _CheckSkipped: When the compiler cannot produce gcov data.
+        _CheckSkipped: When there is no test, or the compiler cannot produce
+            gcov data.
     """
+    _require_tests(gate)
     if _compiler_id(gate.info) == "MSVC":
         raise _CheckSkipped("coverage needs GCC or Clang")
     run_coverage(gate.project)

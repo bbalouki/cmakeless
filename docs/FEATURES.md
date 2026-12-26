@@ -740,7 +740,7 @@ project = Project(
 ```bash
 $ cmakeless check            # everything the policy asks for, in one report
 $ cmakeless check --fix      # apply clang-tidy and clang-format fixes first
-$ cmakeless check --strict   # CI: a missing tool is a failure
+$ cmakeless check --strict   # CI: a check that proved nothing is a failure
 $ cmakeless format           # clang-format, with a built-in style
 $ cmakeless docs --open      # Doxygen, with no Doxyfile
 $ cmakeless perf mygame      # samply, perf, or callgrind on an optimized build

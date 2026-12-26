@@ -94,25 +94,63 @@ _COMMON: dict[str, str] = {
     "tests/test_build_description.py": _BUILD_DESCRIPTION_TEST,
 }
 
-_MAIN = """\
-#include <cstdlib>
-#include <iostream>
-
-auto main() -> int {
-    std::cout << "Hello from $name!\\n";
-    return EXIT_SUCCESS;
-}
-"""
-
 _APP: dict[str, str] = {
     "cmakelessfile.py": """\
 from cmakeless import Project, Quality
 
 project = Project("$name", version="0.1.0", cpp_std=20, warnings="strict", quality=Quality())
-project.add_executable("$name", sources=["src/main.cpp"])
+
+# Code lives in a library so that the program and the tests can both use it.
+core = project.add_library("core", sources=["src/core/*.cpp"], public_headers="include/")
+
+app = project.add_executable("$name", sources=["src/main.cpp"])
+app.link(core)
+
+tests = project.add_test("core_tests", sources=["tests/*.cpp"], timeout=60)
+tests.link(core)
+
 project.build()
 """,
-    "src/main.cpp": _MAIN,
+    "include/core/greeting.hpp": """\
+#pragma once
+
+#include <string>
+#include <string_view>
+
+namespace core {
+
+/// Builds the greeting shown to one person.
+auto greeting(std::string_view name) -> std::string;
+
+}  // namespace core
+""",
+    "src/core/greeting.cpp": """\
+#include "core/greeting.hpp"
+
+namespace core {
+
+auto greeting(std::string_view name) -> std::string { return "Hello, " + std::string(name) + "!"; }
+
+}  // namespace core
+""",
+    "src/main.cpp": """\
+#include <cstdlib>
+#include <iostream>
+
+#include "core/greeting.hpp"
+
+auto main() -> int {
+    std::cout << core::greeting("$name") << "\\n";
+    return EXIT_SUCCESS;
+}
+""",
+    "tests/greeting_test.cpp": """\
+#include "core/greeting.hpp"
+
+#include <gtest/gtest.h>
+
+TEST(Greeting, NamesThePerson) { EXPECT_EQ(core::greeting("Ada"), "Hello, Ada!"); }
+""",
 }
 
 _LIBRARY: dict[str, str] = {
@@ -182,6 +220,9 @@ game = project.add_executable("$name", sources=["src/main.cpp"])
 game.link(engine)
 # Set game.gui = True once a windowing library supplies the platform entry point.
 
+tests = project.add_test("engine_tests", sources=["tests/*.cpp"], timeout=60)
+tests.link(engine)
+
 project.add_preset(Preset("debug", optimize="debug", sanitize=["address"]))
 project.add_preset(Preset("shipping", optimize="release", lto=True))
 game.profile = Profile.low_latency()
@@ -223,6 +264,13 @@ auto main() -> int {
     return EXIT_SUCCESS;
 }
 """,
+    "tests/world_test.cpp": """\
+#include "engine/world.hpp"
+
+#include <gtest/gtest.h>
+
+TEST(World, AStepAdvancesOneTick) { EXPECT_EQ(engine::step(41), 42); }
+""",
 }
 
 _EMBEDDED: dict[str, str] = {
@@ -238,7 +286,15 @@ project = Project(
     quality=Quality(),
 )
 
+# Logic that touches no hardware is tested on this machine, under sanitizers.
+logic = project.add_library("logic", sources=["src/logic/*.cpp"], public_headers="include/")
+
 firmware = project.add_executable("$name", sources=["src/main.cpp", "src/hal.c"])
+firmware.link(logic)
+
+# No framework: a plain program also builds without exceptions or RTTI.
+tests = project.add_test("logic_tests", sources=["tests/*.cpp"], framework="none", timeout=60)
+tests.link(logic)
 
 # The host build runs the logic on this machine; 'cmakeless build --preset device'
 # cross-compiles for the board once arm-none-eabi-gcc is installed.
@@ -246,13 +302,47 @@ project.add_toolchain(Toolchain.arm_none_eabi(cpu="cortex-m4"))
 project.add_preset(Preset("device", optimize="minsize", toolchain="arm-none-eabi"))
 project.build()
 """,
+    "include/logic/sensor.hpp": """\
+#pragma once
+
+namespace logic {
+
+/// Converts a raw reading, in tenths of a degree, to whole degrees.
+auto to_degrees(int raw) -> int;
+
+}  // namespace logic
+""",
+    "src/logic/sensor.cpp": """\
+#include "logic/sensor.hpp"
+
+namespace logic {
+
+namespace {
+constexpr int TENTHS_PER_DEGREE {10};
+}  // namespace
+
+auto to_degrees(int raw) -> int { return raw / TENTHS_PER_DEGREE; }
+
+}  // namespace logic
+""",
     "src/hal.c": """\
-int hal_read_sensor(void) { return 42; }
+int hal_read_sensor(void) { return 420; }
 """,
     "src/main.cpp": """\
+#include "logic/sensor.hpp"
+
 extern "C" int hal_read_sensor(void);
 
-auto main() -> int { return hal_read_sensor() == 42 ? 0 : 1; }
+auto main() -> int { return logic::to_degrees(hal_read_sensor()) == 42 ? 0 : 1; }
+""",
+    "tests/sensor_test.cpp": """\
+#include "logic/sensor.hpp"
+
+// The exit code is the verdict: 0 passes.
+auto main() -> int {
+    const bool passed {logic::to_degrees(215) == 21 && logic::to_degrees(-215) == -21};
+    return passed ? 0 : 1;
+}
 """,
 }
 
@@ -261,15 +351,50 @@ _PYTHON_EXT: dict[str, str] = {
 from cmakeless import Project, Quality
 
 project = Project("$name", version="0.1.0", cpp_std=20, quality=Quality())
-project.add_python_module("$name", sources=["src/bindings.cpp"], binding="nanobind")
+
+# Plain C++, so it can be tested without starting Python.
+core = project.add_library("core", sources=["src/core/*.cpp"], public_headers="include/")
+
+module = project.add_python_module("$name", sources=["src/bindings.cpp"], binding="nanobind")
+module.link(core)
+
+tests = project.add_test("core_tests", sources=["tests/*.cpp"], timeout=60)
+tests.link(core)
+
 project.build()
+""",
+    "include/core/add.hpp": """\
+#pragma once
+
+namespace core {
+
+/// Adds two integers; the smallest possible function to call from Python.
+auto add(int left, int right) -> int;
+
+}  // namespace core
+""",
+    "src/core/add.cpp": """\
+#include "core/add.hpp"
+
+namespace core {
+
+auto add(int left, int right) -> int { return left + right; }
+
+}  // namespace core
 """,
     "src/bindings.cpp": """\
 #include <nanobind/nanobind.h>
 
-NB_MODULE($name, module) {
-    module.def("add", [](int left, int right) { return left + right; });
-}
+#include "core/add.hpp"
+
+NB_MODULE($name, module) { module.def("add", &core::add); }
+""",
+    "tests/add_test.cpp": """\
+#include "core/add.hpp"
+
+#include <gtest/gtest.h>
+
+TEST(Add, AddsTwoIntegers) { EXPECT_EQ(core::add(2, 3), 5); }
 """,
     "test_$name.py": """\
 import $name
@@ -282,7 +407,7 @@ def test_add() -> None:
 
 _LOW_LATENCY: dict[str, str] = {
     "cmakelessfile.py": """\
-from cmakeless import Profile, Project, Quality
+from cmakeless import Profile, Project, Quality, System
 
 project = Project(
     "$name",
@@ -294,12 +419,94 @@ project = Project(
 )
 project.warnings_as_errors = True
 
+feed = project.add_library("feed", sources=["src/feed/*.cpp"], public_headers="include/")
+
 engine = project.add_executable("$name", sources=["src/main.cpp"])
+engine.link(feed)
 # Pin the instruction set the fleet actually runs, never -march=native:
 # from cmakeless import Cpu; engine.cpu = Cpu.x86_64(level="v3")
+
+# Two threads share a price here, which gives ThreadSanitizer something to watch.
+tests = project.add_test("feed_tests", sources=["tests/*.cpp"], timeout=60)
+tests.link(feed)
+tests.link(System.threads())
+
 project.build()
 """,
-    "src/main.cpp": _MAIN,
+    "include/feed/latest_price.hpp": """\
+#pragma once
+
+#include <atomic>
+
+namespace feed {
+
+/// The newest price, published by one thread and read by any other.
+class LatestPrice {
+   public:
+    /// Replaces the price without ever blocking a reader.
+    auto publish(int cents) noexcept -> void;
+
+    /// Returns the newest price published so far, or 0 before the first.
+    [[nodiscard]] auto read() const noexcept -> int;
+
+   private:
+    std::atomic<int> m_cents {0};
+};
+
+}  // namespace feed
+""",
+    "src/feed/latest_price.cpp": """\
+#include "feed/latest_price.hpp"
+
+namespace feed {
+
+auto LatestPrice::publish(int cents) noexcept -> void {
+    m_cents.store(cents, std::memory_order_release);
+}
+
+auto LatestPrice::read() const noexcept -> int { return m_cents.load(std::memory_order_acquire); }
+
+}  // namespace feed
+""",
+    "src/main.cpp": """\
+#include <cstdlib>
+#include <iostream>
+
+#include "feed/latest_price.hpp"
+
+auto main() -> int {
+    feed::LatestPrice price;
+    price.publish(10'050);
+    std::cout << "$name sees " << price.read() << " cents\\n";
+    return EXIT_SUCCESS;
+}
+""",
+    "tests/latest_price_test.cpp": """\
+#include "feed/latest_price.hpp"
+
+#include <gtest/gtest.h>
+
+#include <thread>
+
+TEST(LatestPrice, AReaderNeverSeesAnOlderPrice) {
+    constexpr int     LAST {10'000};
+    feed::LatestPrice price;
+    std::thread       writer {[&price] {
+        for (int cents {1}; cents <= LAST; ++cents) {
+            price.publish(cents);
+        }
+    }};
+    int               seen {0};
+    bool              ordered {true};
+    while (seen < LAST) {
+        const int now {price.read()};
+        ordered = ordered && now >= seen;
+        seen    = now;
+    }
+    writer.join();
+    EXPECT_TRUE(ordered);
+}
+""",
 }
 
 TEMPLATES: dict[str, dict[str, str]] = {

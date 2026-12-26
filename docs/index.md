@@ -1,8 +1,8 @@
 # CMakeless Documentation
 
-One toolchain for C++: build, test, format, lint, sanitize, fuzz, profile, document, and
-ship from a single Python file. CMake does the building; CMakeless runs the tools and tells
-you what you missed.
+One command that turns on C++'s safety checks, and one Python file that also builds, tests,
+profiles, documents, and ships the project. CMake does the building; CMakeless runs the
+tools and tells you what you missed.
 
 The documentation lives in the pages below: the narrative docs (introduction, features,
 architecture, roadmap), a tutorial and cookbook for hands-on tasks, a migration guide for

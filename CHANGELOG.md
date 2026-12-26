@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.3.1]
+
+A green result now means a check had something to check. Thanks to the reviewer
+who found that `cmakeless check` said `ok` for a project with no tests.
+
+### Fixed
+
+- **`cmakeless check` no longer reports `ok` when nothing was checked.** These are
+  now `skipped`, with the reason, and fail `--strict`:
+  - `tests`, `threads`, `memcheck`, and `coverage` when no test is declared;
+  - `tests`, `threads`, and `memcheck` when every test is empty, disabled, or
+    skipped;
+  - `fuzz` when no fuzz target is declared;
+  - `format`, `spelling`, `tidy`, and `cppcheck` when there is no file to read.
+- `tidy` and `cppcheck` failed on a header-only library, and suggested installing
+  Ninja. They are now `skipped`.
+- Disabled tests were reported to observers and `--json` as passed.
+
+### Changed
+
+- Every `cmakeless init` template now has a C++ test of its own code. A project
+  scaffolded by 1.3.0 from the `app`, `game`, `embedded`, `python-ext`, or
+  `low-latency` template has none, so its CI, which runs `check --strict`, fails
+  until you add one with `project.add_test()`.
+
 ## [1.3.0]
 
 One toolchain for C++ (ROADMAP.md Phase 14): CMakeless now sets up and runs the

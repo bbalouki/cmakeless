@@ -751,6 +751,9 @@ $ pip install "cmakeless[tools]"
 $ cmakeless check --strict
 ```
 
+This also fails when no test is declared: sanitizers find nothing in code that
+never runs.
+
 ### Check formatting before every commit
 
 ```bash

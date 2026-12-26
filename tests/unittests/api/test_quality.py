@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from cmakeless import ConfigurationError, Quality, Rules
+from cmakeless import ConfigurationError, Quality, Rules, load_project
 from cmakeless.api._checks import supported_sanitizers
 from cmakeless.cli import main
 from cmakeless.driver.file_api import CMakeInfo, CompilerInfo
@@ -150,8 +150,8 @@ def test_each_analyzer_fails_the_gate_without_hiding_the_others(
     exit_code, results = check(project("Quality(sanitize=[])"))
     statuses = {name: result["status"] for name, result in results.items()}
     assert exit_code == 1
-    assert statuses == {"format": "ok", "tidy": "FAIL", "cppcheck": "FAIL", "tests": "ok"}
-    assert "no tests are declared" in results["tests"]["detail"]
+    assert statuses == {"format": "ok", "tidy": "FAIL", "cppcheck": "FAIL", "tests": "skipped"}
+    assert "no test is declared" in results["tests"]["detail"]
     out = capsys.readouterr().out
     assert "src/main.cpp:1:1: warning: planted problem [a-b]" in out
     assert "src/main.cpp:1:1: error: planted problem [c]" in out
@@ -181,8 +181,95 @@ def test_real_tools_find_a_real_bug_with_no_configuration_files(
     assert repaired["tidy"]["status"] == "FAIL"
 
 
+@requires_cmake
+@requires_ninja
+def test_checks_that_watch_tests_prove_nothing_without_any(
+    project: Callable[[str], Path], fake_tool: FakeTool
+) -> None:
+    """Clean code and untested code must not look the same, and CI can tell them apart."""
+    fake_tool("valgrind", "")
+    fake_tool("gcovr", "")
+    directory = project(
+        "Quality(format=False, tidy=False, cppcheck=False, "
+        "threads=True, memcheck=True, fuzz_seconds=1, min_coverage=1)"
+    )
+    exit_code, results = check(directory)
+    assert exit_code == 0
+    assert sorted(results) == ["coverage", "fuzz", "memcheck", "tests", "threads"]
+    assert {result["status"] for result in results.values()} == {"skipped"}
+    assert "project.add_test()" in results["tests"]["detail"]
+    assert "project.add_fuzz_target()" in results["fuzz"]["detail"]
+    assert check(directory, "--strict")[0] == 1
+
+
+@requires_cmake
+@requires_ninja
+@pytest.mark.parametrize("disabled", [True, False])
+def test_only_a_test_that_really_ran_counts(disabled: bool, project: Callable[[str], Path]) -> None:
+    """A declared test that CTest never starts is not a passing test."""
+    directory = project("Quality(format=False, tidy=False, cppcheck=False, sanitize=[])")
+    # Deferred, because the raw file is included before the test exists.
+    guard = "cmake_language(DEFER CALL set_tests_properties unit PROPERTIES DISABLED TRUE)\n"
+    (directory / "extra.cmake").write_text(guard if disabled else "", encoding="utf-8")
+    write_test_program(
+        directory, "int main() { return 0; }\n", 'project.raw_cmake_file("extra.cmake")\n'
+    )
+    exit_code, results = check(directory, "--strict")
+    assert results["tests"]["status"] == ("skipped" if disabled else "ok")
+    assert exit_code == int(disabled)
+    if disabled:
+        assert "empty, disabled, or skipped" in results["tests"]["detail"]
+
+
+@requires_cmake
+@requires_ninja
+def test_code_that_no_tool_read_is_not_called_clean(
+    project: Callable[[str], Path], fake_tool: FakeTool
+) -> None:
+    """Excluding everything leaves the source checks with nothing to vouch for."""
+    for tool in ("clang-format", "clang-tidy", "cppcheck", "codespell"):
+        fake_tool(tool, "")
+    _, results = check(project('Quality(spelling=True, exclude=["src/"])'))
+    assert {results[name]["status"] for name in ("format", "spelling", "tidy", "cppcheck")} == {
+        "skipped"
+    }
+
+
+@requires_cmake
+@requires_ninja
+def test_a_header_only_library_is_skipped_rather_than_failed(
+    project: Callable[[str], Path], fake_tool: FakeTool
+) -> None:
+    """No compile database is expected when nothing is compiled."""
+    fake_tool("clang-tidy", "")
+    directory = project("Quality(format=False, cppcheck=False)")
+    (directory / "include").mkdir(exist_ok=True)
+    (directory / "include" / "demo.hpp").write_text("#pragma once\n", encoding="utf-8")
+    (directory / "cmakelessfile.py").write_text(
+        "from cmakeless import Project, Quality\n"
+        'project = Project("demo", quality=Quality(format=False, cppcheck=False))\n'
+        'project.add_library("demo", sources=[], public_headers="include/", kind="header_only")\n'
+        "project.build()\n",
+        encoding="utf-8",
+    )
+    _, results = check(directory)
+    assert results["tidy"]["status"] == "skipped"
+    assert "headers alone" in results["tidy"]["detail"]
+
+
 @pytest.mark.parametrize("template", sorted(TEMPLATES))
-def test_every_scaffold_is_already_formatted(
+def test_every_scaffold_declares_a_test(
+    template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its own CI runs the strict gate, which refuses a project without tests."""
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--template", template, "--name", "demo"]) == 0
+    view = load_project(tmp_path / "cmakelessfile.py")
+    assert any(view.target(name).kind == "test" for name in view.target_names)
+
+
+@pytest.mark.parametrize("template", sorted(TEMPLATES))
+def test_every_scaffold_is_is_already_formatted(
     template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A new project's first check must not complain about code it did not write."""
@@ -214,7 +301,7 @@ def test_lint_refuses_to_call_unread_code_clean(
     """Without a compile database there is nothing to analyze, so it is an error."""
     fake_tool("clang-tidy", "")
     project("Quality(cppcheck=False)")
-    monkeypatch.setattr("cmakeless.api._lint._COMPILE_COMMANDS", "not-written.json")
+    monkeypatch.setattr("cmakeless.api._lint.COMPILE_COMMANDS", "not-written.json")
     assert main(["lint"]) == 1
 
 
@@ -297,8 +384,6 @@ def write_test_program(directory: Path, body: str, extra: str = "") -> None:
 
 @requires_cmake
 @requires_ninja
-@requires_cmake
-@requires_ninja
 def test_pgo_trains_with_a_path_relative_to_the_project(
     project: Callable[[str], Path], capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -310,6 +395,8 @@ def test_pgo_trains_with_a_path_relative_to_the_project(
     assert "cannot find the program" in capfd.readouterr().err
 
 
+@requires_cmake
+@requires_ninja
 @pytest.mark.parametrize(("exit_code", "status"), [(0, "ok"), (1, "FAIL")])
 def test_memcheck_runs_every_test_through_valgrind(
     exit_code: int, status: str, project: Callable[[str], Path], fake_tool: FakeTool

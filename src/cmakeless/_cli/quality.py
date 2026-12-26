@@ -41,7 +41,8 @@ def check(
         bool, typer.Option("--fast", help="only the checks that need no build, for git hooks")
     ] = False,
     strict: Annotated[
-        bool, typer.Option("--strict", help="fail when a check is skipped, for CI")
+        bool,
+        typer.Option("--strict", help="fail when a check is skipped (no tool, no tests), for CI"),
     ] = False,
     output: Annotated[
         str | None, typer.Option("--output", "-o", help="also write the summary as JSON here")
