@@ -8,7 +8,7 @@ Windows-specific: the same commands run unchanged on Linux and macOS.
 
 ```mermaid
 flowchart LR
-    A["1. Scaffold<br/>cmakeless init"] --> B["2. Build<br/>cmakeless build"]
+    A["1. Start<br/>two files"] --> B["2. Build<br/>cmakeless build"]
     B --> C["3. Add a library<br/>add_library + link()"]
     C --> D["4. Add a dependency<br/>depends(fmt)"]
     D --> E["5. Test it<br/>add_test + cmakeless test"]
@@ -31,21 +31,24 @@ below requires any of them. If you are unsure what your machine has, skip to
 [Step 8](#step-8-inspect-the-build-and-diagnose-the-machine), which covers `cmakeless doctor`, the
 command designed to answer exactly that question.
 
-## Step 1: Install and scaffold
+## Step 1: Install and start a project
 
 ```bash
 $ pip install cmakeless
-$ mkdir tutorial && cd tutorial
-$ cmakeless init
-[cmakeless] Scaffolded project 'tutorial' in /path/to/tutorial
-[cmakeless] Next: run 'cmakeless build' (or 'python cmakelessfile.py'), then ./build/tutorial
+$ mkdir -p tutorial/src && cd tutorial
 ```
 
-`cmakeless init` writes three files: a minimal `cmakelessfile.py`, a `src/main.cpp`, and a
-`.gitignore` that already excludes the generated `CMakeLists.txt`, `CMakePresets.json`, and
-`build/` (the tip at the end of [Step 2](#step-2-build-it-and-read-what-it-generated) below covers
-why those are ignored by default). Open `cmakelessfile.py`: it is five lines, and it is the whole
-build.
+For your own projects, `cmakeless init` writes a library, a program, a test, and a CI workflow for
+you. Here we add each piece by hand, to see what it does. Start with a program:
+
+```cpp
+// src/main.cpp
+#include <iostream>
+
+auto main() -> int { std::cout << "Hello\n"; }
+```
+
+And with `cmakelessfile.py`: it is a few lines, and it is the whole build.
 
 ```python
 # cmakelessfile.py
