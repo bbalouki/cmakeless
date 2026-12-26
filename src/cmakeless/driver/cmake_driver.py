@@ -552,7 +552,7 @@ def read_junit(report: Path) -> list[TestFinished]:
         status = case.get("status", "run")
         if case.find("failure") is not None or case.find("error") is not None:
             status = "failed"
-        elif case.find("skipped") is not None or status == "notrun":
+        elif case.find("skipped") is not None or status in ("notrun", "disabled"):
             status = "skipped"
         else:
             status = "passed"
