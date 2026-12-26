@@ -68,7 +68,7 @@ You need Python 3.12+ (3.14t, the free-threaded build, to exercise the parallel 
 
 1. Open or claim an issue first for anything larger than a typo, so nobody duplicates work.
 2. Branch, commit in reviewable slices, and write commit messages that explain _why_.
-3. CI must be green on Windows, Linux, and macOS. The build tool for a cross-platform language does not get to have a favorite platform.
+3. CI must be green on Windows and Linux. macOS is still supported, but its jobs are paused while GitHub is short of hosted Macs, so say in the pull request if you tested on one. The build tool for a cross-platform language does not get to have a favorite platform.
 4. One approving review merges it. Reviews here critique code, never people.
 
 **Versioning:** Semantic Versioning 2.0.0. A breaking change is any backward-incompatible change to the public API, including the generated file formats and CLI. Since 1.0 this is enforced, not merely promised: `tests/unittests/test_public_api.py` compares the entire public surface against a golden file, so an unannounced signature change fails CI. To remove something, first deprecate it with `cmakeless.deprecated(...)`, which emits a `DeprecationWarning` naming the replacement, and leave it in place for at least one minor version. The full contract is in the [stability policy](docs/stability.md).
